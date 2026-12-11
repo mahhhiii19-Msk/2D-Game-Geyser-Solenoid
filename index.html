@@ -15,6 +15,10 @@
       </div>
 
       <div class="controls-bar">
+        <div class="level-switcher" role="group" aria-label="Level Select">
+          <button id="selectLevel1Btn" class="btn btn-level active" type="button">Lvl 1</button>
+          <button id="selectLevel2Btn" class="btn btn-level" type="button">Lvl 2</button>
+        </div>
         <button id="startBtn" class="btn btn-primary" type="button">Start Game</button>
         <button id="restartBtn" class="btn btn-secondary" type="button">Restart</button>
       </div>
@@ -57,30 +61,33 @@
       <div id="lockProgressBadge" class="lock-progress-badge">LOCKS ACTIVATED: 0 / 3</div>
       <div id="statusBadge" class="status-badge">READY — PRESS START GAME</div>
 
-      <!-- Level 1 Introduction Overlay -->
+      <!-- Level Introduction Overlay -->
       <div id="levelIntroOverlay" class="stage-overlay">
         <div class="overlay-card">
-          <span class="overlay-kicker">LEVEL 1 INTRODUCTION</span>
-          <h2 class="overlay-title">CALM BASIN</h2>
-          <p class="overlay-text">
+          <span id="introKicker" class="overlay-kicker">LEVEL 1 INTRODUCTION</span>
+          <h2 id="introTitle" class="overlay-title">CALM BASIN</h2>
+          <p id="introText" class="overlay-text">
             Activate all <strong>3 geothermal pin-locks</strong> by completing each lock's
             <strong>rhythmic pulse sequence</strong>. Press <strong>SPACE</strong> or <strong>Click</strong>
             when the yellow marker enters the glowing target window.
           </p>
-          <p class="overlay-hint">Better timing earns higher scores &bull; Keep pressure below the 80% redline.</p>
+          <p id="introHint" class="overlay-hint">Better timing earns higher scores &bull; Keep pressure below the 80% redline.</p>
           <button id="beginLevelBtn" class="btn btn-primary" type="button">Start Level 1</button>
         </div>
       </div>
 
-      <!-- Level 1 Completed Overlay -->
+      <!-- Level Completed Overlay -->
       <div id="levelCompleteOverlay" class="stage-overlay hidden">
         <div class="overlay-card overlay-card-success">
           <span class="overlay-kicker">OBJECTIVE COMPLETE</span>
-          <h2 class="overlay-title">LEVEL 1 COMPLETED</h2>
+          <h2 id="completeTitle" class="overlay-title">LEVEL 1 COMPLETED</h2>
           <p id="levelCompleteStats" class="overlay-text">
             Calm Basin stabilized! All 3/3 pin-locks activated.
           </p>
-          <button id="restartLevel1Btn" class="btn btn-primary" type="button">Restart Level 1</button>
+          <div class="overlay-actions">
+            <button id="nextLevelBtn" class="btn btn-primary" type="button">Play Level 2</button>
+            <button id="restartLevelBtn" class="btn btn-secondary" type="button">Restart Level 1</button>
+          </div>
         </div>
       </div>
     </main>

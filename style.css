@@ -79,8 +79,36 @@ body {
 
 .controls-bar {
   display: flex;
+  align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.level-switcher {
+  display: flex;
+  background: var(--bg-basalt);
+  border: 1px solid var(--border-mineral);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.btn-level {
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  background: transparent;
+  color: var(--text-muted);
+  border: none;
+}
+
+.btn-level:hover {
+  color: var(--text-primary);
+}
+
+.btn-level.active {
+  background: rgba(45, 212, 191, 0.18);
+  color: var(--accent-teal);
+  border-radius: 6px;
 }
 
 .btn {
@@ -409,6 +437,13 @@ body {
   color: var(--accent-amber);
   font-weight: 600;
   margin-bottom: 4px;
+}
+
+.overlay-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 /* Desktop responsiveness */

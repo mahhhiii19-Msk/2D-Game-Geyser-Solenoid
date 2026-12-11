@@ -21,11 +21,19 @@ const canvasStage = document.getElementById("canvasStage");
 const pressureWarningBanner = document.getElementById("pressureWarningBanner");
 const statusBadge = document.getElementById("statusBadge");
 const lockProgressBadge = document.getElementById("lockProgressBadge");
+const selectLevel1Btn = document.getElementById("selectLevel1Btn");
+const selectLevel2Btn = document.getElementById("selectLevel2Btn");
 const levelIntroOverlay = document.getElementById("levelIntroOverlay");
+const introKicker = document.getElementById("introKicker");
+const introTitle = document.getElementById("introTitle");
+const introText = document.getElementById("introText");
+const introHint = document.getElementById("introHint");
 const beginLevelBtn = document.getElementById("beginLevelBtn");
 const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
+const completeTitle = document.getElementById("completeTitle");
 const levelCompleteStats = document.getElementById("levelCompleteStats");
-const restartLevel1Btn = document.getElementById("restartLevel1Btn");
+const nextLevelBtn = document.getElementById("nextLevelBtn");
+const restartLevelBtn = document.getElementById("restartLevelBtn");
 
 // ---------------------------------------------------------
 // Five-Level Project Structure (Prepared for Phase 4+)
@@ -45,14 +53,19 @@ const LEVELS = [
   },
   {
     id: 2,
-    name: "Sulfur Terrace",
+    name: "Steam Corridor",
     timeLimit: 90,
-    initialPressure: 35,
+    initialPressure: 34,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 260, y: 330, label: "SOLENOID A", pinCount: 3 },
-      { id: "S2", x: 480, y: 270, label: "SOLENOID B", pinCount: 4 },
-      { id: "S3", x: 700, y: 330, label: "SOLENOID C", pinCount: 3 }
+      { id: "S1", x: 215, y: 330, label: "LOCK 1", pinCount: 2, sequence: [0.50, 0.34] },
+      { id: "S2", x: 480, y: 330, label: "LOCK 2", pinCount: 3, sequence: [0.40, 0.65, 0.50] },
+      { id: "S3", x: 745, y: 330, label: "LOCK 3", pinCount: 3, sequence: [0.32, 0.68, 0.50] }
+    ],
+    hazardVents: [
+      { x: 345, y: 350, hazardRadius: 42, idleDuration: 2.2, warningDuration: 1.6, eruptDuration: 2.2, offset: 0.0 },
+      { x: 480, y: 255, hazardRadius: 38, idleDuration: 2.4, warningDuration: 1.6, eruptDuration: 2.0, offset: 2.0 },
+      { x: 615, y: 350, hazardRadius: 42, idleDuration: 2.2, warningDuration: 1.6, eruptDuration: 2.2, offset: 3.4 }
     ]
   },
   {
@@ -174,11 +187,14 @@ const gameState = {
   rhythmSpeed: 1.85,
   missFlashTimer: 0,
   player: {
-    x: 140,
-    y: 360,
-    radius: 18
+    x: 120,
+    y: 350,
+    radius: 18,
+    speed: 175
   },
+  keysPressed: {},
   solenoids: [],
+  hazardVents: [],
   steamParticles: [],
   pulseRings: [],
   pinEffects: [],
@@ -250,8 +266,8 @@ function loadLevel(levelIndex) {
   gameState.remainingTime = level.timeLimit;
   gameState.rhythmPhase = 0;
   gameState.missFlashTimer = 0;
-  gameState.player.x = 140;
-  gameState.player.y = 360;
+  gameState.player.x = 120;
+  gameState.player.y = 350;
   gameState.pulseRings = [];
   gameState.pinEffects = [];
   gameState.feedback = { text: "", color: "#2dd4bf", timer: 0 };
@@ -264,7 +280,41 @@ function loadLevel(levelIndex) {
     pins: createPinLocks(s.pinCount || 3)
   }));
 
+  gameState.hazardVents = (level.hazardVents || []).map((v) => ({
+    ...v,
+    state: "idle",
+    stateProgress: 0
+  }));
+
+  updateLevelSwitcherUI();
+  updateIntroOverlayContent();
   updateHUD();
+}
+
+function updateLevelSwitcherUI() {
+  selectLevel1Btn.classList.toggle("active", gameState.currentLevelIndex === 0);
+  selectLevel2Btn.classList.toggle("active", gameState.currentLevelIndex === 1);
+}
+
+function updateIntroOverlayContent() {
+  const level = LEVELS[gameState.currentLevelIndex];
+  introKicker.textContent = `LEVEL ${level.id} INTRODUCTION`;
+  introTitle.textContent = level.name.toUpperCase();
+
+  if (level.id === 2) {
+    introText.innerHTML =
+      "Activate all <strong>3 corridor pin-locks</strong> using rhythmic pulses. " +
+      "Move with <strong>WASD / Arrow Keys</strong> and wait for glowing <strong>steam vent warnings</strong> to clear.";
+    introHint.textContent = "Erupting steam vents temporarily block safe passage!";
+    beginLevelBtn.textContent = "Start Level 2";
+  } else {
+    introText.innerHTML =
+      "Activate all <strong>3 geothermal pin-locks</strong> by completing each lock's " +
+      "<strong>rhythmic pulse sequence</strong>. Press <strong>SPACE</strong> or <strong>Click</strong> " +
+      "when the yellow marker enters the glowing target window.";
+    introHint.textContent = "Better timing earns higher scores \u2022 Keep pressure below the 80% redline.";
+    beginLevelBtn.textContent = "Start Level 1";
+  }
 }
 
 // Format seconds into MM:SS
@@ -355,12 +405,23 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     return;
   }
 
-  // All 3 pin-locks in Calm Basin are activated
+  // All 3 pin-locks in the current level are activated
+  const level = LEVELS[gameState.currentLevelIndex];
   gameState.isRunning = false;
   gameState.levelCompleted = true;
-  statusBadge.textContent = "LEVEL 1 COMPLETED";
+  statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
+  completeTitle.textContent = `LEVEL ${level.id} COMPLETED`;
   levelCompleteStats.textContent =
-    `Calm Basin stabilized! All ${gameState.solenoids.length}/${gameState.solenoids.length} pin-locks activated. Final Score: ${gameState.score}.`;
+    `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} pin-locks activated. Final Score: ${gameState.score}.`;
+
+  if (level.id === 1) {
+    nextLevelBtn.textContent = "Play Level 2";
+    restartLevelBtn.textContent = "Restart Level 1";
+  } else {
+    nextLevelBtn.textContent = "Play Level 1";
+    restartLevelBtn.textContent = "Restart Level 2";
+  }
+
   levelCompleteOverlay.classList.remove("hidden");
 }
 
@@ -936,12 +997,106 @@ function drawAtmosphericOverlay() {
   ctx.fillText(`SECTOR 0${currentLevel.id}: ${currentLevel.name.toUpperCase()}`, 22, 30);
 }
 
+function drawSteamCorridorArchitecture() {
+  if (gameState.currentLevelIndex !== 1) {
+    return;
+  }
+
+  const w = canvas.width;
+
+  // Upper and lower basalt corridor retaining walls
+  ctx.fillStyle = "rgba(15, 24, 30, 0.88)";
+  ctx.fillRect(0, 215, w, 24);
+  ctx.fillRect(0, 442, w, 26);
+
+  ctx.strokeStyle = "#334752";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 239);
+  ctx.lineTo(w, 239);
+  ctx.moveTo(0, 442);
+  ctx.lineTo(w, 442);
+  ctx.stroke();
+
+  // Subtle industrial corridor floor guide lines
+  ctx.strokeStyle = "rgba(245, 158, 11, 0.16)";
+  ctx.setLineDash([12, 10]);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(40, 345);
+  ctx.lineTo(w - 40, 345);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawHazardVents(timeSec) {
+  for (const vent of gameState.hazardVents) {
+    const { x, y, hazardRadius, state } = vent;
+
+    // Base industrial grate
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = state === "warning" ? "#f59e0b" : (state === "erupting" ? "#ef4444" : "#475569");
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 22, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (state === "warning") {
+      const pulse = 0.45 + 0.45 * Math.sin(timeSec * 12);
+      ctx.strokeStyle = `rgba(245, 158, 11, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(x, y, hazardRadius, hazardRadius * 0.42, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "800 11px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("! STEAM WARNING !", x, y - 20);
+      ctx.textAlign = "left";
+    } else if (state === "erupting") {
+      // Blocked hazard zone ring
+      ctx.fillStyle = "rgba(239, 68, 68, 0.16)";
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.7)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(x, y, hazardRadius, hazardRadius * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tall pressurized steam jet column
+      const jetGrad = ctx.createLinearGradient(x, y, x, y - 165);
+      jetGrad.addColorStop(0, "rgba(226, 248, 250, 0.85)");
+      jetGrad.addColorStop(0.6, "rgba(186, 230, 253, 0.48)");
+      jetGrad.addColorStop(1, "rgba(186, 230, 253, 0)");
+      ctx.fillStyle = jetGrad;
+
+      const wobble = Math.sin(timeSec * 18 + x) * 4;
+      ctx.beginPath();
+      ctx.moveTo(x - 14, y);
+      ctx.lineTo(x - 28 + wobble, y - 165);
+      ctx.lineTo(x + 28 + wobble, y - 165);
+      ctx.lineTo(x + 14, y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#fca5a5";
+      ctx.font = "800 11px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("STEAM BLOCKED", x, y + 26);
+      ctx.textAlign = "left";
+    }
+  }
+}
+
 function renderScene() {
   const t = gameState.elapsedAnimationTime;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   drawSkyAndMountains(t);
   drawRockyBasinGround();
+  drawSteamCorridorArchitecture();
   drawThermalCracks(t);
 
   for (const pool of GEOTHERMAL_POOLS) {
@@ -950,6 +1105,7 @@ function renderScene() {
 
   drawSteamVents(t);
   drawSteamParticles();
+  drawHazardVents(t);
 
   for (let i = 0; i < gameState.solenoids.length; i++) {
     drawSolenoidMachine(gameState.solenoids[i], i, t);
@@ -965,8 +1121,63 @@ function renderScene() {
 // ---------------------------------------------------------
 // Update Loop
 // ---------------------------------------------------------
+function updateHazardVents() {
+  for (const vent of gameState.hazardVents) {
+    const totalCycle = vent.idleDuration + vent.warningDuration + vent.eruptDuration;
+    const cycleTime = (gameState.elapsedAnimationTime + vent.offset) % totalCycle;
+
+    if (cycleTime < vent.idleDuration) {
+      vent.state = "idle";
+    } else if (cycleTime < vent.idleDuration + vent.warningDuration) {
+      vent.state = "warning";
+    } else {
+      vent.state = "erupting";
+    }
+  }
+}
+
+function updatePlayerMovement(dt) {
+  let dx = 0;
+  let dy = 0;
+
+  if (gameState.keysPressed["ArrowLeft"] || gameState.keysPressed["KeyA"]) dx -= 1;
+  if (gameState.keysPressed["ArrowRight"] || gameState.keysPressed["KeyD"]) dx += 1;
+  if (gameState.keysPressed["ArrowUp"] || gameState.keysPressed["KeyW"]) dy -= 1;
+  if (gameState.keysPressed["ArrowDown"] || gameState.keysPressed["KeyS"]) dy += 1;
+
+  if (dx === 0 && dy === 0) {
+    return;
+  }
+
+  const len = Math.hypot(dx, dy);
+  const moveX = (dx / len) * gameState.player.speed * dt;
+  const moveY = (dy / len) * gameState.player.speed * dt;
+
+  const minY = gameState.currentLevelIndex === 1 ? 255 : 240;
+  const maxY = gameState.currentLevelIndex === 1 ? 426 : 475;
+
+  const candidateX = Math.max(45, Math.min(canvas.width - 45, gameState.player.x + moveX));
+  const candidateY = Math.max(minY, Math.min(maxY, gameState.player.y + moveY));
+
+  // Block movement through active erupting steam vents
+  for (const vent of gameState.hazardVents) {
+    if (vent.state !== "erupting") {
+      continue;
+    }
+    const dist = Math.hypot(candidateX - vent.x, candidateY - vent.y);
+    if (dist < vent.hazardRadius + gameState.player.radius * 0.5) {
+      showFeedback("Steam Blocked Path!", "#f87171");
+      return;
+    }
+  }
+
+  gameState.player.x = candidateX;
+  gameState.player.y = candidateY;
+}
+
 function update(dt) {
   gameState.elapsedAnimationTime += dt;
+  updateHazardVents();
 
   // Animate rising, drifting, expanding steam from vents
   for (let i = 0; i < gameState.steamParticles.length; i++) {
@@ -1028,6 +1239,7 @@ function update(dt) {
 
   // Active gameplay ticks
   if (gameState.isRunning) {
+    updatePlayerMovement(dt);
     gameState.rhythmPhase += gameState.rhythmSpeed * dt;
     gameState.remainingTime = Math.max(0, gameState.remainingTime - dt);
 
@@ -1071,12 +1283,18 @@ function gameLoop(timestamp) {
 // Input & Button Event Handlers
 // ---------------------------------------------------------
 window.addEventListener("keydown", (event) => {
+  gameState.keysPressed[event.code] = true;
+
   if (event.code === "Space") {
     event.preventDefault();
     if (!event.repeat) {
       triggerSolenoidPulse();
     }
   }
+});
+
+window.addEventListener("keyup", (event) => {
+  gameState.keysPressed[event.code] = false;
 });
 
 canvas.addEventListener("pointerdown", (event) => {
@@ -1101,26 +1319,29 @@ canvas.addEventListener("pointerdown", (event) => {
   triggerSolenoidPulse(targetIndex);
 });
 
-function startLevel1() {
+function startCurrentLevel() {
   if (gameState.remainingTime <= 0 || gameState.levelCompleted) {
     gameState.score = 0;
-    loadLevel(0);
+    loadLevel(gameState.currentLevelIndex);
   }
+  const level = LEVELS[gameState.currentLevelIndex];
   levelIntroOverlay.classList.add("hidden");
   levelCompleteOverlay.classList.add("hidden");
   gameState.isRunning = true;
-  statusBadge.textContent = "LEVEL 1: CALM BASIN — ACTIVATE 3 LOCKS";
+  statusBadge.textContent = `LEVEL ${level.id}: ${level.name.toUpperCase()} — ACTIVATE 3 LOCKS`;
   updateHUD();
 }
 
-function resetLevel1(autoStart = false) {
+function switchToLevel(levelIndex, autoStart = false) {
   gameState.isRunning = false;
-  gameState.score = 0;
-  loadLevel(0);
+  if (levelIndex === 0) {
+    gameState.score = 0;
+  }
+  loadLevel(levelIndex);
   levelCompleteOverlay.classList.add("hidden");
 
   if (autoStart) {
-    startLevel1();
+    startCurrentLevel();
   } else {
     levelIntroOverlay.classList.remove("hidden");
     statusBadge.textContent = "READY — PRESS START GAME";
@@ -1128,23 +1349,41 @@ function resetLevel1(autoStart = false) {
 }
 
 startBtn.addEventListener("click", () => {
-  startLevel1();
+  startCurrentLevel();
   startBtn.blur();
 });
 
 beginLevelBtn.addEventListener("click", () => {
-  startLevel1();
+  startCurrentLevel();
   beginLevelBtn.blur();
 });
 
 restartBtn.addEventListener("click", () => {
-  resetLevel1(false);
+  gameState.score = 0;
+  switchToLevel(gameState.currentLevelIndex, false);
   restartBtn.blur();
 });
 
-restartLevel1Btn.addEventListener("click", () => {
-  resetLevel1(true);
-  restartLevel1Btn.blur();
+restartLevelBtn.addEventListener("click", () => {
+  gameState.score = 0;
+  switchToLevel(gameState.currentLevelIndex, true);
+  restartLevelBtn.blur();
+});
+
+nextLevelBtn.addEventListener("click", () => {
+  const nextIndex = gameState.currentLevelIndex === 0 ? 1 : 0;
+  switchToLevel(nextIndex, true);
+  nextLevelBtn.blur();
+});
+
+selectLevel1Btn.addEventListener("click", () => {
+  switchToLevel(0, false);
+  selectLevel1Btn.blur();
+});
+
+selectLevel2Btn.addEventListener("click", () => {
+  switchToLevel(1, false);
+  selectLevel2Btn.blur();
 });
 
 // ---------------------------------------------------------
