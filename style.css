@@ -232,6 +232,84 @@ body {
   pointer-events: none;
 }
 
+/* Phase 4: Lock Progress & Level 1 Overlays */
+.lock-progress-badge {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(11, 17, 20, 0.86);
+  border: 1px solid var(--border-mineral);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent-amber);
+  pointer-events: none;
+}
+
+.stage-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 13, 17, 0.74);
+  backdrop-filter: blur(3px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  z-index: 5;
+}
+
+.stage-overlay.hidden {
+  display: none;
+}
+
+.overlay-card {
+  width: min(460px, 92%);
+  background: linear-gradient(180deg, rgba(24, 37, 44, 0.97) 0%, rgba(14, 23, 28, 0.98) 100%);
+  border: 1px solid var(--border-mineral);
+  border-top: 2px solid var(--accent-teal);
+  border-radius: 14px;
+  padding: 24px 26px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.6);
+}
+
+.overlay-card-success {
+  border-top-color: var(--accent-amber);
+}
+
+.overlay-kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--accent-teal);
+}
+
+.overlay-title {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+.overlay-text {
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.overlay-hint {
+  font-size: 0.82rem;
+  color: var(--accent-amber);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
 /* Desktop responsiveness */
 @media (max-width: 900px) {
   .hud {

@@ -16,6 +16,12 @@ const pressureTrack = document.querySelector(".pressure-track");
 const hudScore = document.getElementById("hudScore");
 const hudTime = document.getElementById("hudTime");
 const statusBadge = document.getElementById("statusBadge");
+const lockProgressBadge = document.getElementById("lockProgressBadge");
+const levelIntroOverlay = document.getElementById("levelIntroOverlay");
+const beginLevelBtn = document.getElementById("beginLevelBtn");
+const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
+const levelCompleteStats = document.getElementById("levelCompleteStats");
+const restartLevel1Btn = document.getElementById("restartLevel1Btn");
 
 // ---------------------------------------------------------
 // Five-Level Project Structure (Prepared for Phase 4+)
@@ -23,13 +29,14 @@ const statusBadge = document.getElementById("statusBadge");
 const LEVELS = [
   {
     id: 1,
-    name: "Basin Perimeter",
+    name: "Calm Basin",
     timeLimit: 90,
     initialPressure: 32,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 320, y: 315, label: "SOLENOID A", pinCount: 3 },
-      { id: "S2", x: 640, y: 300, label: "SOLENOID B", pinCount: 3 }
+      { id: "S1", x: 260, y: 330, label: "LOCK 1", pinCount: 1 },
+      { id: "S2", x: 480, y: 270, label: "LOCK 2", pinCount: 1 },
+      { id: "S3", x: 700, y: 330, label: "LOCK 3", pinCount: 1 }
     ]
   },
   {
@@ -146,6 +153,7 @@ const MIN_PRESSURE = 0;
 
 const gameState = {
   isRunning: false,
+  levelCompleted: false,
   currentLevelIndex: 0,
   activeSolenoidIndex: 0,
   score: 0,
@@ -214,6 +222,7 @@ function loadLevel(levelIndex) {
   const level = LEVELS[safeIndex];
 
   gameState.currentLevelIndex = safeIndex;
+  gameState.levelCompleted = false;
   gameState.activeSolenoidIndex = 0;
   gameState.pressure = clampPressure(level.initialPressure);
   gameState.remainingTime = level.timeLimit;
@@ -243,10 +252,16 @@ function formatTime(seconds) {
 }
 
 // Update all HUD elements
+function getActivatedLockCount() {
+  return gameState.solenoids.filter((s) => s.pins.every((p) => p.locked)).length;
+}
+
 function updateHUD() {
   const levelNumber = gameState.currentLevelIndex + 1;
   const clampedPressure = clampPressure(gameState.pressure);
   const roundedPressure = Math.round(clampedPressure);
+  const activatedCount = getActivatedLockCount();
+  const totalLocks = gameState.solenoids.length;
 
   hudLevel.textContent = `${levelNumber} / ${LEVELS.length}`;
   hudPressureText.textContent = `${roundedPressure}%`;
@@ -254,6 +269,7 @@ function updateHUD() {
   pressureTrack.setAttribute("aria-valuenow", String(roundedPressure));
   hudScore.textContent = String(gameState.score);
   hudTime.textContent = formatTime(gameState.remainingTime);
+  lockProgressBadge.textContent = `LOCKS ACTIVATED: ${activatedCount} / ${totalLocks}`;
 }
 
 // ---------------------------------------------------------
@@ -288,16 +304,20 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     return;
   }
 
-  // Move to next unlocked solenoid, or reset pins for continuous practice in Phase 3
+  // Move to next unlocked lock, or complete Level 1 when all locks are activated
   const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
   if (nextIndex !== -1) {
     gameState.activeSolenoidIndex = nextIndex;
-  } else {
-    for (const s of gameState.solenoids) {
-      s.pins = createPinLocks(s.pins.length);
-    }
-    gameState.activeSolenoidIndex = 0;
+    return;
   }
+
+  // All 3 pin-locks in Calm Basin are activated
+  gameState.isRunning = false;
+  gameState.levelCompleted = true;
+  statusBadge.textContent = "LEVEL 1 COMPLETED";
+  levelCompleteStats.textContent =
+    `Calm Basin stabilized! All ${gameState.solenoids.length}/${gameState.solenoids.length} pin-locks activated. Final Score: ${gameState.score}.`;
+  levelCompleteOverlay.classList.remove("hidden");
 }
 
 function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
@@ -598,7 +618,8 @@ function drawPinLocks(solenoid) {
 
 function drawSolenoidMachine(solenoid, index, timeSec) {
   const { x, y, label } = solenoid;
-  const isActive = index === gameState.activeSolenoidIndex;
+  const isLocked = solenoid.pins.every((pin) => pin.locked);
+  const isActive = index === gameState.activeSolenoidIndex && !isLocked;
 
   // Magnetic plunger animation: combines subtle idle drift + strong snap on pulse
   const idleDrift = Math.sin(timeSec * 3) * 2;
@@ -667,7 +688,7 @@ function drawSolenoidMachine(solenoid, index, timeSec) {
   ctx.stroke();
 
   // Active status beacon
-  ctx.fillStyle = gameState.isRunning && isActive ? "#2dd4bf" : "#f59e0b";
+  ctx.fillStyle = isLocked ? "#2dd4bf" : (gameState.isRunning && isActive ? "#5eead4" : "#f59e0b");
   ctx.beginPath();
   ctx.arc(x + 10, y + 14, 3.8, 0, Math.PI * 2);
   ctx.fill();
@@ -675,11 +696,11 @@ function drawSolenoidMachine(solenoid, index, timeSec) {
   // Pin-lock objects mounted above the solenoid
   drawPinLocks(solenoid);
 
-  // Label
-  ctx.fillStyle = isActive ? "#5eead4" : "#cbd5e1";
+  // Label & activation status
+  ctx.fillStyle = isLocked ? "#2dd4bf" : (isActive ? "#5eead4" : "#cbd5e1");
   ctx.font = "700 11px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(label, x, y + 44);
+  ctx.fillText(isLocked ? `${label} • ACTIVATED` : label, x, y + 44);
   ctx.textAlign = "left";
 }
 
@@ -963,12 +984,13 @@ canvas.addEventListener("pointerdown", (event) => {
   const clickX = (event.clientX - rect.left) * scaleX;
   const clickY = (event.clientY - rect.top) * scaleY;
 
-  // If the player clicked near a specific solenoid, select and pulse it
+  // If the player clicked near an unlocked solenoid, select and pulse it
   let targetIndex = gameState.activeSolenoidIndex;
   for (let i = 0; i < gameState.solenoids.length; i++) {
     const s = gameState.solenoids[i];
+    const isAlreadyLocked = s.pins.every((p) => p.locked);
     const dist = Math.hypot(clickX - s.x, clickY - s.y);
-    if (dist <= 48) {
+    if (!isAlreadyLocked && dist <= 48) {
       targetIndex = i;
       break;
     }
@@ -977,22 +999,50 @@ canvas.addEventListener("pointerdown", (event) => {
   triggerSolenoidPulse(targetIndex);
 });
 
-startBtn.addEventListener("click", () => {
-  if (gameState.remainingTime <= 0) {
-    loadLevel(gameState.currentLevelIndex);
+function startLevel1() {
+  if (gameState.remainingTime <= 0 || gameState.levelCompleted) {
+    gameState.score = 0;
+    loadLevel(0);
   }
+  levelIntroOverlay.classList.add("hidden");
+  levelCompleteOverlay.classList.add("hidden");
   gameState.isRunning = true;
-  statusBadge.textContent = "ACTIVE — PULSE SOLENOID";
-  startBtn.blur();
+  statusBadge.textContent = "LEVEL 1: CALM BASIN — ACTIVATE 3 LOCKS";
   updateHUD();
-});
+}
 
-restartBtn.addEventListener("click", () => {
+function resetLevel1(autoStart = false) {
   gameState.isRunning = false;
   gameState.score = 0;
   loadLevel(0);
-  statusBadge.textContent = "READY — PRESS START GAME";
+  levelCompleteOverlay.classList.add("hidden");
+
+  if (autoStart) {
+    startLevel1();
+  } else {
+    levelIntroOverlay.classList.remove("hidden");
+    statusBadge.textContent = "READY — PRESS START GAME";
+  }
+}
+
+startBtn.addEventListener("click", () => {
+  startLevel1();
+  startBtn.blur();
+});
+
+beginLevelBtn.addEventListener("click", () => {
+  startLevel1();
+  beginLevelBtn.blur();
+});
+
+restartBtn.addEventListener("click", () => {
+  resetLevel1(false);
   restartBtn.blur();
+});
+
+restartLevel1Btn.addEventListener("click", () => {
+  resetLevel1(true);
+  restartLevel1Btn.blur();
 });
 
 // ---------------------------------------------------------
