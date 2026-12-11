@@ -105,6 +105,23 @@
       </div>
     </section>
 
+    <!-- Phase 17: Final Boss Health Bar (Active in Level 5) -->
+    <section id="bossHud" class="boss-hud hidden" aria-label="Final Boss Status">
+      <div class="boss-header">
+        <div class="boss-title-wrap">
+          <span class="boss-kicker">FINAL BOSS</span>
+          <span class="boss-name">GEOTHERMAL CORE GUARDIAN</span>
+        </div>
+        <div class="boss-meta">
+          <span id="bossStageBadge" class="boss-stage-badge">STAGE 1 / 3</span>
+          <span id="bossHpText" class="boss-hp-text">100%</span>
+        </div>
+      </div>
+      <div class="boss-track">
+        <div id="bossHpFill" class="boss-fill"></div>
+      </div>
+    </section>
+
     <main id="canvasStage" class="canvas-stage">
       <canvas id="gameCanvas" width="960" height="540" aria-label="Geyser Solenoid Game Area"></canvas>
       <div id="pressureWarningBanner" class="pressure-warning-banner hidden">HIGH PRESSURE WARNING</div>

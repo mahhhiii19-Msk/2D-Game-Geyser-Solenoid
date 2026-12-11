@@ -423,6 +423,89 @@ body {
   background: var(--accent-teal);
 }
 
+/* Phase 17: Final Boss Health Bar */
+.boss-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 14px;
+  background: linear-gradient(180deg, rgba(40, 18, 20, 0.96) 0%, rgba(20, 12, 15, 0.98) 100%);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-top: 2px solid #f97316;
+  border-radius: 10px;
+}
+
+.boss-hud.hidden {
+  display: none;
+}
+
+.boss-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.boss-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.boss-kicker {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+}
+
+.boss-name {
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fed7aa;
+}
+
+.boss-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.boss-stage-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fbbf24;
+}
+
+.boss-hp-text {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #fecaca;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-track {
+  height: 11px;
+  background: #0b090c;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.boss-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #dc2626 0%, #f97316 65%, #fbbf24 100%);
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.55);
+  transition: width 0.22s ease;
+}
+
 /* Central Canvas Stage */
 .canvas-stage {
   position: relative;

@@ -27,6 +27,10 @@ const controlStageText = document.getElementById("controlStageText");
 const controlStabText = document.getElementById("controlStabText");
 const controlStabFill = document.getElementById("controlStabFill");
 const controlNodePills = document.getElementById("controlNodePills");
+const bossHud = document.getElementById("bossHud");
+const bossStageBadge = document.getElementById("bossStageBadge");
+const bossHpText = document.getElementById("bossHpText");
+const bossHpFill = document.getElementById("bossHpFill");
 const canvasStage = document.getElementById("canvasStage");
 const pressureWarningBanner = document.getElementById("pressureWarningBanner");
 const statusBadge = document.getElementById("statusBadge");
@@ -165,6 +169,7 @@ const LEVELS = [
     isNetworkLevel: true,
     hasEruptionControl: true,
     isCoreLevel: true,
+    hasBoss: true,
     coreCenter: { x: 480, y: 358 },
     lavaPools: [
       { cx: 255, cy: 468, rx: 88, ry: 20, phase: 0.4 },
@@ -280,6 +285,9 @@ const gameState = {
   stabilization: 0,
   eruptionStage: 1,
   lastAnnouncedStage: 1,
+  bossHealth: 100,
+  bossStage: 1,
+  bossHitFlash: 0,
   remainingTime: LEVELS[0].timeLimit,
   lastTimestamp: 0,
   elapsedAnimationTime: 0,
@@ -372,8 +380,12 @@ function loadLevel(levelIndex) {
   gameState.stabilization = 0;
   gameState.eruptionStage = 1;
   gameState.lastAnnouncedStage = 1;
+  gameState.bossHealth = 100;
+  gameState.bossStage = 1;
+  gameState.bossHitFlash = 0;
   gameState.remainingTime = level.timeLimit;
   gameState.rhythmPhase = 0;
+  gameState.rhythmSpeed = 1.85;
   gameState.missFlashTimer = 0;
   gameState.player.x = 120;
   gameState.player.y = 350;
@@ -432,11 +444,13 @@ function updateIntroOverlayContent() {
   introTitle.textContent = level.name.toUpperCase();
 
   if (level.id === 5) {
+    introKicker.textContent = "FINAL BOSS \u2022 LEVEL 5";
+    introTitle.textContent = "GEOTHERMAL CORE GUARDIAN";
     introText.innerHTML =
-      "Final Sector! Activate <strong>NODE 1 &rarr; 4</strong> in sequence and bring the " +
-      "<strong>Geothermal Core</strong> to <strong>100% stabilization</strong> while surviving lava fissures and steam hazards.";
-    introHint.textContent = "Move with WASD / Arrows \u2022 Pulse with SPACE / Click from Safe Zones.";
-    beginLevelBtn.textContent = "Start Level 5";
+      "Defeat the <strong>Geothermal Core Guardian</strong> across <strong>3 challenge stages</strong>! " +
+      "Activate <strong>NODE 1 &rarr; 4</strong> in sequence and stabilize the core to <strong>100%</strong>.";
+    introHint.textContent = "Each stage increases rhythm speed \u2022 Move with WASD / Arrows, pulse from Safe Zones.";
+    beginLevelBtn.textContent = "Challenge Guardian";
   } else if (level.id === 4) {
     introText.innerHTML =
       "Cross the active <strong>Eruption Run</strong> and activate <strong>NODE 1 &rarr; 4</strong> in sequence. " +
@@ -613,6 +627,17 @@ function updateHUD() {
   } else {
     eruptionControlPanel.classList.add("hidden");
   }
+
+  // Update Final Boss Health Bar (Level 5)
+  if (level.hasBoss) {
+    bossHud.classList.remove("hidden");
+    const roundedHp = Math.max(0, Math.round(gameState.bossHealth));
+    bossStageBadge.textContent = `STAGE ${gameState.bossStage} / 3`;
+    bossHpText.textContent = `${roundedHp}%`;
+    bossHpFill.style.width = `${roundedHp}%`;
+  } else {
+    bossHud.classList.add("hidden");
+  }
 }
 
 // ---------------------------------------------------------
@@ -641,6 +666,26 @@ function showFeedback(text, color) {
   gameState.feedback.timer = 1.15;
 }
 
+function damageBoss(amount) {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.hasBoss) {
+    return;
+  }
+
+  gameState.bossHealth = Math.max(0, gameState.bossHealth - amount);
+  gameState.bossHitFlash = 0.45;
+
+  if (gameState.bossHealth <= 66 && gameState.bossStage === 1) {
+    gameState.bossStage = 2;
+    gameState.rhythmSpeed = 2.25;
+    showFeedback("BOSS STAGE 2 — GUARDIAN OVERDRIVE!", "#fbbf24");
+  } else if (gameState.bossHealth <= 33 && gameState.bossStage === 2) {
+    gameState.bossStage = 3;
+    gameState.rhythmSpeed = 2.60;
+    showFeedback("FINAL STAGE 3 — CORE SURGE!", "#f87171");
+  }
+}
+
 function advanceActiveSolenoidIfComplete(solenoid) {
   if (gameState.levelCompleted) {
     return;
@@ -658,6 +703,9 @@ function advanceActiveSolenoidIfComplete(solenoid) {
   if (level.hasEruptionControl) {
     gameState.stabilization = clampPressure(gameState.stabilization + 10);
   }
+  if (level.hasBoss) {
+    damageBoss(8);
+  }
 
   const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
   if (nextIndex !== -1) {
@@ -673,16 +721,20 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     return;
   }
 
-  // All locks/nodes (and stabilization if Level 4/5) are complete
+  if (level.hasBoss) {
+    gameState.bossHealth = 0;
+  }
+
+  // All locks/nodes (and stabilization / boss if Level 4/5) are complete
   const itemLabel = level.isNetworkLevel ? "solenoid nodes" : "pin-locks";
   gameState.isRunning = false;
   gameState.levelCompleted = true;
 
   if (level.id === 5) {
-    statusBadge.textContent = "VICTORY — GEOTHERMAL CORE STABILIZED";
-    completeTitle.textContent = "VICTORY! CORE STABILIZED";
+    statusBadge.textContent = "VICTORY — GUARDIAN DEFEATED";
+    completeTitle.textContent = "VICTORY! GUARDIAN DEFEATED";
     levelCompleteStats.textContent =
-      `You completed all 5 levels of Geyser Solenoid! All 4/4 nodes activated and core 100% stabilized. Final Score: ${gameState.score}.`;
+      `You defeated the Geothermal Core Guardian and stabilized all 5 sectors! Final Score: ${gameState.score}.`;
   } else {
     statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
     completeTitle.textContent = `LEVEL ${level.id} COMPLETED`;
@@ -798,6 +850,9 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
       const stabGain = emergency && emergency.severity !== "critical" ? 14 : 10;
       gameState.stabilization = clampPressure(gameState.stabilization + stabGain);
     }
+    if (level.hasBoss) {
+      damageBoss(9);
+    }
     showFeedback("Perfect Pulse", "#2dd4bf");
     activateNextPinLock(solenoid, pulseColor);
     if (level.hasEruptionControl && solenoid.pins.every((p) => p.locked)) {
@@ -814,6 +869,9 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     if (level.hasEruptionControl) {
       const stabGain = emergency && emergency.severity !== "critical" ? 8 : 5;
       gameState.stabilization = clampPressure(gameState.stabilization + stabGain);
+    }
+    if (level.hasBoss) {
+      damageBoss(6);
     }
     showFeedback("Good Timing", "#fbbf24");
     activateNextPinLock(solenoid, pulseColor);
@@ -1563,6 +1621,64 @@ function drawGeothermalCoreEnvironment(timeSec) {
   }
 }
 
+function drawCoreGuardian(timeSec) {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.hasBoss || !level.coreCenter) {
+    return;
+  }
+
+  const gx = level.coreCenter.x;
+  const gy = level.coreCenter.y - 34 + Math.sin(timeSec * 2.6) * 5;
+  const isDefeated = gameState.bossHealth <= 0;
+  const stageColor = gameState.bossStage === 3 ? "#ef4444" : (gameState.bossStage === 2 ? "#f97316" : "#f59e0b");
+
+  // Guardian aura
+  if (!isDefeated) {
+    const auraAlpha = 0.22 + 0.14 * Math.sin(timeSec * (3 + gameState.bossStage * 2));
+    ctx.strokeStyle = gameState.bossHitFlash > 0 ? "#5eead4" : stageColor;
+    ctx.globalAlpha = auraAlpha;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(gx, gy, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Armored side wings/pylons
+  ctx.fillStyle = gameState.bossHitFlash > 0 ? "#475569" : "#27272a";
+  ctx.strokeStyle = isDefeated ? "#2dd4bf" : stageColor;
+  ctx.lineWidth = 2;
+  ctx.fillRect(gx - 30, gy - 10, 12, 22);
+  ctx.strokeRect(gx - 30, gy - 10, 12, 22);
+  ctx.fillRect(gx + 18, gy - 10, 12, 22);
+  ctx.strokeRect(gx + 18, gy - 10, 12, 22);
+
+  // Main obsidian-copper guardian body
+  ctx.fillStyle = gameState.bossHitFlash > 0 ? "#e2e8f0" : "#1c1917";
+  ctx.beginPath();
+  ctx.moveTo(gx, gy - 24);
+  ctx.lineTo(gx + 20, gy - 6);
+  ctx.lineTo(gx + 14, gy + 18);
+  ctx.lineTo(gx - 14, gy + 18);
+  ctx.lineTo(gx - 20, gy - 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Magma eye / core visor
+  ctx.fillStyle = isDefeated ? "#2dd4bf" : (gameState.bossStage === 3 ? "#fca5a5" : "#fde047");
+  ctx.beginPath();
+  ctx.arc(gx, gy - 2, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Boss label
+  ctx.fillStyle = isDefeated ? "#5eead4" : "#fed7aa";
+  ctx.font = "800 10px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(isDefeated ? "GUARDIAN DEFEATED" : `CORE GUARDIAN (S${gameState.bossStage})`, gx, gy - 32);
+  ctx.textAlign = "left";
+}
+
 function drawSafeZones(timeSec) {
   if (gameState.safeZones.length === 0) {
     return;
@@ -1922,6 +2038,7 @@ function renderScene() {
   }
 
   drawPulseAndPinEffects();
+  drawCoreGuardian(t);
   drawPlayerCharacter(gameState.player, t);
   drawAtmosphericOverlay();
   drawNetworkProgressBar();
@@ -2257,6 +2374,9 @@ function update(dt) {
   }
   if (gameState.playerHazardFlash > 0) {
     gameState.playerHazardFlash = Math.max(0, gameState.playerHazardFlash - dt);
+  }
+  if (gameState.bossHitFlash > 0) {
+    gameState.bossHitFlash = Math.max(0, gameState.bossHitFlash - dt);
   }
 
   // Active gameplay ticks
