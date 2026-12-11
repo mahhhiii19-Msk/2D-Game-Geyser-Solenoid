@@ -1,5 +1,5 @@
 // =========================================================
-// GEYSER SOLENOID - Phase 2: Geothermal Environment Design
+// GEYSER SOLENOID - Phase 3: Solenoid Control Mechanics
 // Single-screen 2D Stealth Game (HTML5 Canvas)
 // =========================================================
 
@@ -18,7 +18,7 @@ const hudTime = document.getElementById("hudTime");
 const statusBadge = document.getElementById("statusBadge");
 
 // ---------------------------------------------------------
-// Five-Level Project Structure (Prepared for Phase 3+)
+// Five-Level Project Structure (Prepared for Phase 4+)
 // ---------------------------------------------------------
 const LEVELS = [
   {
@@ -28,8 +28,8 @@ const LEVELS = [
     initialPressure: 32,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 320, y: 315, label: "SOLENOID A" },
-      { id: "S2", x: 640, y: 300, label: "SOLENOID B" }
+      { id: "S1", x: 320, y: 315, label: "SOLENOID A", pinCount: 3 },
+      { id: "S2", x: 640, y: 300, label: "SOLENOID B", pinCount: 3 }
     ]
   },
   {
@@ -39,9 +39,9 @@ const LEVELS = [
     initialPressure: 35,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 260, y: 330, label: "SOLENOID A" },
-      { id: "S2", x: 480, y: 270, label: "SOLENOID B" },
-      { id: "S3", x: 700, y: 330, label: "SOLENOID C" }
+      { id: "S1", x: 260, y: 330, label: "SOLENOID A", pinCount: 3 },
+      { id: "S2", x: 480, y: 270, label: "SOLENOID B", pinCount: 4 },
+      { id: "S3", x: 700, y: 330, label: "SOLENOID C", pinCount: 3 }
     ]
   },
   {
@@ -51,9 +51,9 @@ const LEVELS = [
     initialPressure: 38,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 230, y: 290, label: "SOLENOID A" },
-      { id: "S2", x: 480, y: 360, label: "SOLENOID B" },
-      { id: "S3", x: 730, y: 290, label: "SOLENOID C" }
+      { id: "S1", x: 230, y: 290, label: "SOLENOID A", pinCount: 4 },
+      { id: "S2", x: 480, y: 360, label: "SOLENOID B", pinCount: 4 },
+      { id: "S3", x: 730, y: 290, label: "SOLENOID C", pinCount: 4 }
     ]
   },
   {
@@ -63,10 +63,10 @@ const LEVELS = [
     initialPressure: 40,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 220, y: 340, label: "SOLENOID A" },
-      { id: "S2", x: 400, y: 260, label: "SOLENOID B" },
-      { id: "S3", x: 580, y: 260, label: "SOLENOID C" },
-      { id: "S4", x: 760, y: 340, label: "SOLENOID D" }
+      { id: "S1", x: 220, y: 340, label: "SOLENOID A", pinCount: 4 },
+      { id: "S2", x: 400, y: 260, label: "SOLENOID B", pinCount: 4 },
+      { id: "S3", x: 580, y: 260, label: "SOLENOID C", pinCount: 4 },
+      { id: "S4", x: 760, y: 340, label: "SOLENOID D", pinCount: 4 }
     ]
   },
   {
@@ -76,10 +76,10 @@ const LEVELS = [
     initialPressure: 45,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 200, y: 320, label: "SOLENOID A" },
-      { id: "S2", x: 380, y: 245, label: "SOLENOID B" },
-      { id: "S3", x: 580, y: 245, label: "SOLENOID C" },
-      { id: "S4", x: 760, y: 320, label: "SOLENOID D" }
+      { id: "S1", x: 200, y: 320, label: "SOLENOID A", pinCount: 4 },
+      { id: "S2", x: 380, y: 245, label: "SOLENOID B", pinCount: 5 },
+      { id: "S3", x: 580, y: 245, label: "SOLENOID C", pinCount: 5 },
+      { id: "S4", x: 760, y: 320, label: "SOLENOID D", pinCount: 4 }
     ]
   }
 ];
@@ -141,22 +141,50 @@ const BASIN_ROCKS = [
 // ---------------------------------------------------------
 // Core Game State
 // ---------------------------------------------------------
+const MAX_PRESSURE = 100;
+const MIN_PRESSURE = 0;
+
 const gameState = {
   isRunning: false,
   currentLevelIndex: 0,
+  activeSolenoidIndex: 0,
   score: 0,
   pressure: LEVELS[0].initialPressure,
   remainingTime: LEVELS[0].timeLimit,
   lastTimestamp: 0,
   elapsedAnimationTime: 0,
+  rhythmPhase: 0,
+  rhythmSpeed: 1.85,
   player: {
     x: 140,
     y: 360,
     radius: 18
   },
   solenoids: [],
-  steamParticles: []
+  steamParticles: [],
+  pulseRings: [],
+  pinEffects: [],
+  feedback: {
+    text: "",
+    color: "#2dd4bf",
+    timer: 0
+  }
 };
+
+function clampPressure(value) {
+  return Math.max(MIN_PRESSURE, Math.min(MAX_PRESSURE, value));
+}
+
+function createPinLocks(count) {
+  const pins = [];
+  for (let i = 0; i < count; i++) {
+    pins.push({
+      locked: false,
+      lockFlash: 0
+    });
+  }
+  return pins;
+}
 
 function spawnSteamParticle(vent, randomizeHeight = false) {
   return {
@@ -186,11 +214,22 @@ function loadLevel(levelIndex) {
   const level = LEVELS[safeIndex];
 
   gameState.currentLevelIndex = safeIndex;
-  gameState.pressure = level.initialPressure;
+  gameState.activeSolenoidIndex = 0;
+  gameState.pressure = clampPressure(level.initialPressure);
   gameState.remainingTime = level.timeLimit;
+  gameState.rhythmPhase = 0;
   gameState.player.x = 140;
   gameState.player.y = 360;
-  gameState.solenoids = level.solenoids.map((s) => ({ ...s }));
+  gameState.pulseRings = [];
+  gameState.pinEffects = [];
+  gameState.feedback = { text: "", color: "#2dd4bf", timer: 0 };
+
+  gameState.solenoids = level.solenoids.map((s) => ({
+    ...s,
+    plungerAnim: 0,
+    coilFlash: 0,
+    pins: createPinLocks(s.pinCount || 3)
+  }));
 
   updateHUD();
 }
@@ -206,14 +245,135 @@ function formatTime(seconds) {
 // Update all HUD elements
 function updateHUD() {
   const levelNumber = gameState.currentLevelIndex + 1;
-  const roundedPressure = Math.round(gameState.pressure);
+  const clampedPressure = clampPressure(gameState.pressure);
+  const roundedPressure = Math.round(clampedPressure);
 
   hudLevel.textContent = `${levelNumber} / ${LEVELS.length}`;
   hudPressureText.textContent = `${roundedPressure}%`;
-  pressureFill.style.width = `${Math.max(0, Math.min(100, roundedPressure))}%`;
+  pressureFill.style.width = `${roundedPressure}%`;
   pressureTrack.setAttribute("aria-valuenow", String(roundedPressure));
   hudScore.textContent = String(gameState.score);
   hudTime.textContent = formatTime(gameState.remainingTime);
+}
+
+// ---------------------------------------------------------
+// Solenoid Pulse & Pin-Lock Mechanics (Phase 3)
+// ---------------------------------------------------------
+function spawnPinActivationEffect(x, y, color) {
+  for (let i = 0; i < 12; i++) {
+    const angle = (Math.PI * 2 * i) / 12 + Math.random() * 0.3;
+    const speed = 45 + Math.random() * 75;
+    gameState.pinEffects.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 20,
+      radius: 2.2 + Math.random() * 2.2,
+      life: 0.45 + Math.random() * 0.25,
+      maxLife: 0.7,
+      color
+    });
+  }
+}
+
+function showFeedback(text, color) {
+  gameState.feedback.text = text;
+  gameState.feedback.color = color;
+  gameState.feedback.timer = 1.15;
+}
+
+function advanceActiveSolenoidIfComplete(solenoid) {
+  const allLocked = solenoid.pins.every((pin) => pin.locked);
+  if (!allLocked) {
+    return;
+  }
+
+  // Move to next unlocked solenoid, or reset pins for continuous practice in Phase 3
+  const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
+  if (nextIndex !== -1) {
+    gameState.activeSolenoidIndex = nextIndex;
+  } else {
+    for (const s of gameState.solenoids) {
+      s.pins = createPinLocks(s.pins.length);
+    }
+    gameState.activeSolenoidIndex = 0;
+  }
+}
+
+function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
+  if (!gameState.isRunning || gameState.remainingTime <= 0) {
+    return;
+  }
+
+  const solenoid = gameState.solenoids[targetIndex];
+  if (!solenoid) {
+    return;
+  }
+
+  gameState.activeSolenoidIndex = targetIndex;
+
+  // Trigger plunger snap & coil flash
+  solenoid.plungerAnim = 1.0;
+  solenoid.coilFlash = 1.0;
+
+  // Evaluate rhythmic timing (cursor oscillates 0..1, center target is 0.5)
+  const cursorPos = 0.5 + 0.5 * Math.sin(gameState.rhythmPhase);
+  const distanceFromCenter = Math.abs(cursorPos - 0.5);
+
+  let pulseColor = "#ef4444";
+
+  if (distanceFromCenter <= 0.08) {
+    // Perfect Pulse
+    pulseColor = "#2dd4bf";
+    gameState.score += 100;
+    gameState.pressure = clampPressure(gameState.pressure - 6);
+    showFeedback("Perfect Pulse", "#2dd4bf");
+    activateNextPinLock(solenoid, pulseColor);
+  } else if (distanceFromCenter <= 0.20) {
+    // Good Timing
+    pulseColor = "#f59e0b";
+    gameState.score += 50;
+    gameState.pressure = clampPressure(gameState.pressure - 2);
+    showFeedback("Good Timing", "#fbbf24");
+    activateNextPinLock(solenoid, pulseColor);
+  } else {
+    // Missed Pulse
+    pulseColor = "#ef4444";
+    gameState.pressure = clampPressure(gameState.pressure + 8);
+    showFeedback("Missed Pulse", "#f87171");
+  }
+
+  // Visible expanding electromagnetic pulse indicator
+  gameState.pulseRings.push({
+    x: solenoid.x,
+    y: solenoid.y,
+    radius: 16,
+    maxRadius: 72,
+    alpha: 0.95,
+    color: pulseColor
+  });
+
+  updateHUD();
+}
+
+function activateNextPinLock(solenoid, effectColor) {
+  const pinIndex = solenoid.pins.findIndex((pin) => !pin.locked);
+  if (pinIndex === -1) {
+    return;
+  }
+
+  const pin = solenoid.pins[pinIndex];
+  pin.locked = true;
+  pin.lockFlash = 1.0;
+
+  // Calculate pin screen position for visual burst effect
+  const spacing = 14;
+  const startX = solenoid.x - ((solenoid.pins.length - 1) * spacing) / 2;
+  const pinX = startX + pinIndex * spacing;
+  const pinY = solenoid.y - 46;
+
+  spawnPinActivationEffect(pinX, pinY, effectColor);
+  advanceActiveSolenoidIfComplete(solenoid);
 }
 
 // ---------------------------------------------------------
@@ -221,7 +381,6 @@ function updateHUD() {
 // ---------------------------------------------------------
 function drawSkyAndMountains(timeSec) {
   const w = canvas.width;
-  const h = canvas.height;
 
   // Atmospheric cavern/caldera sky gradient
   const skyGrad = ctx.createLinearGradient(0, 0, 0, 230);
@@ -252,7 +411,6 @@ function drawSkyAndMountains(timeSec) {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle ridge rim lighting
     ctx.strokeStyle = layer.rimColor;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -268,7 +426,6 @@ function drawRockyBasinGround() {
   const w = canvas.width;
   const h = canvas.height;
 
-  // Main rocky basalt floor
   const floorGrad = ctx.createLinearGradient(0, 215, 0, h);
   floorGrad.addColorStop(0, "#1c2930");
   floorGrad.addColorStop(0.45, "#172228");
@@ -276,7 +433,6 @@ function drawRockyBasinGround() {
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, 215, w, h - 215);
 
-  // Mineral terrace contours
   ctx.strokeStyle = "rgba(45, 212, 191, 0.07)";
   ctx.lineWidth = 1.5;
   for (let y = 246; y < h; y += 54) {
@@ -286,15 +442,12 @@ function drawRockyBasinGround() {
     ctx.stroke();
   }
 
-  // Scattered basalt rocks and boulders
   for (const rock of BASIN_ROCKS) {
-    // Rock shadow
     ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
     ctx.beginPath();
     ctx.ellipse(rock.x + 2, rock.y + rock.h * 0.45, rock.w * 0.55, rock.h * 0.35, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Rock body
     ctx.fillStyle = "#26363f";
     ctx.beginPath();
     ctx.moveTo(rock.x - rock.w * 0.5, rock.y + rock.h * 0.35);
@@ -304,7 +457,6 @@ function drawRockyBasinGround() {
     ctx.closePath();
     ctx.fill();
 
-    // Top-left rock highlight
     ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -330,19 +482,16 @@ function drawThermalCracks(timeSec) {
       }
     };
 
-    // Outer orange thermal bloom
     ctx.strokeStyle = `rgba(234, 88, 12, ${0.28 * pulse})`;
     ctx.lineWidth = 8;
     tracePath();
     ctx.stroke();
 
-    // Mid amber glow
     ctx.strokeStyle = `rgba(245, 158, 11, ${0.65 * pulse})`;
     ctx.lineWidth = 3.2;
     tracePath();
     ctx.stroke();
 
-    // Inner bright yellow magma core
     ctx.strokeStyle = `rgba(253, 224, 71, ${0.88 * pulse})`;
     ctx.lineWidth = 1.3;
     tracePath();
@@ -354,13 +503,11 @@ function drawGeothermalPool(pool, timeSec) {
   const { cx, cy, rx, ry, phase } = pool;
   const pulse = 0.84 + Math.sin(timeSec * 1.7 + phase) * 0.16;
 
-  // Sulfur-mineral outer crust
   ctx.fillStyle = "rgba(217, 119, 6, 0.28)";
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx + 9, ry + 5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Mineral pool water
   const poolGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
   poolGrad.addColorStop(0, `rgba(94, 234, 212, ${0.62 * pulse})`);
   poolGrad.addColorStop(0.65, "rgba(20, 184, 166, 0.38)");
@@ -370,8 +517,7 @@ function drawGeothermalPool(pool, timeSec) {
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Gentle expanding surface ripple
-  const rippleProgress = ((timeSec * 0.45 + phase) % 1);
+  const rippleProgress = (timeSec * 0.45 + phase) % 1;
   ctx.strokeStyle = `rgba(153, 246, 228, ${(1 - rippleProgress) * 0.35})`;
   ctx.lineWidth = 1.2;
   ctx.beginPath();
@@ -391,19 +537,16 @@ function drawSteamVents(timeSec) {
   for (const vent of STEAM_VENTS) {
     const s = vent.scale;
 
-    // Vent base mound
     ctx.fillStyle = "#24333b";
     ctx.beginPath();
     ctx.ellipse(vent.x, vent.y + 4 * s, 20 * s, 8 * s, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Vent chimney rim
     ctx.fillStyle = "#334752";
     ctx.beginPath();
     ctx.ellipse(vent.x, vent.y, 13 * s, 5 * s, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner geothermal glow inside vent opening
     const ventGlow = 0.55 + 0.35 * Math.sin(timeSec * 3 + vent.x);
     ctx.fillStyle = `rgba(251, 146, 60, ${ventGlow * 0.55})`;
     ctx.beginPath();
@@ -421,9 +564,56 @@ function drawSteamParticles() {
   }
 }
 
-function drawSolenoidMachine(solenoid, timeSec) {
+function drawPinLocks(solenoid) {
+  const pins = solenoid.pins;
+  const spacing = 14;
+  const startX = solenoid.x - ((pins.length - 1) * spacing) / 2;
+  const baseY = solenoid.y - 46;
+
+  // Pin-lock rack bar
+  ctx.fillStyle = "#162229";
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 1.2;
+  const rackWidth = pins.length * spacing + 8;
+  ctx.fillRect(startX - 11, baseY - 10, rackWidth, 14);
+  ctx.strokeRect(startX - 11, baseY - 10, rackWidth, 14);
+
+  for (let i = 0; i < pins.length; i++) {
+    const pin = pins[i];
+    const px = startX + i * spacing;
+    const py = pin.locked ? baseY - 2 : baseY - 8;
+
+    // Pin body
+    ctx.fillStyle = pin.locked ? "#2dd4bf" : "#64748b";
+    ctx.fillRect(px - 3, py, 6, 10);
+
+    // Lock flash highlight
+    if (pin.lockFlash > 0) {
+      ctx.strokeStyle = `rgba(253, 224, 71, ${pin.lockFlash})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px - 5, py - 2, 10, 14);
+    }
+  }
+}
+
+function drawSolenoidMachine(solenoid, index, timeSec) {
   const { x, y, label } = solenoid;
-  const plungerOffset = Math.sin(timeSec * 3) * 3;
+  const isActive = index === gameState.activeSolenoidIndex;
+
+  // Magnetic plunger animation: combines subtle idle drift + strong snap on pulse
+  const idleDrift = Math.sin(timeSec * 3) * 2;
+  const pulseSnap = Math.sin(solenoid.plungerAnim * Math.PI) * 14;
+  const plungerOffset = idleDrift + pulseSnap;
+
+  // Active target ring around selected solenoid
+  if (isActive && gameState.isRunning) {
+    const ringAlpha = 0.45 + 0.3 * Math.sin(timeSec * 4.5);
+    ctx.strokeStyle = `rgba(45, 212, 191, ${ringAlpha})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 24, 42, 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   // Ground mounting pad
   ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
@@ -432,7 +622,7 @@ function drawSolenoidMachine(solenoid, timeSec) {
   ctx.fill();
 
   ctx.fillStyle = "#1e2c33";
-  ctx.strokeStyle = "#475569";
+  ctx.strokeStyle = isActive ? "#2dd4bf" : "#475569";
   ctx.lineWidth = 1.5;
   ctx.fillRect(x - 28, y + 18, 56, 10);
   ctx.strokeRect(x - 28, y + 18, 56, 10);
@@ -448,13 +638,13 @@ function drawSolenoidMachine(solenoid, timeSec) {
 
   // Industrial steel housing
   ctx.fillStyle = "#2b3d47";
-  ctx.strokeStyle = "#64748b";
+  ctx.strokeStyle = isActive ? "#5eead4" : "#64748b";
   ctx.lineWidth = 2;
   ctx.fillRect(x - 22, y - 16, 44, 36);
   ctx.strokeRect(x - 22, y - 16, 44, 36);
 
-  // Copper solenoid coil windings
-  ctx.fillStyle = "#d97706";
+  // Copper solenoid coil windings (flash bright amber/teal when pulsed)
+  ctx.fillStyle = solenoid.coilFlash > 0.1 ? "#fbbf24" : "#d97706";
   ctx.fillRect(x - 16, y - 9, 32, 6);
   ctx.fillRect(x - 16, y + 1, 32, 6);
   ctx.fillStyle = "rgba(253, 224, 71, 0.25)";
@@ -462,7 +652,7 @@ function drawSolenoidMachine(solenoid, timeSec) {
   ctx.fillRect(x - 16, y + 1, 32, 2);
 
   // Magnetic plunger rod & collar
-  ctx.fillStyle = "#cbd5e1";
+  ctx.fillStyle = "#e2e8f0";
   ctx.fillRect(x - 5, y - 32 + plungerOffset, 10, 18);
   ctx.fillStyle = "#94a3b8";
   ctx.fillRect(x - 8, y - 20, 16, 4);
@@ -477,45 +667,66 @@ function drawSolenoidMachine(solenoid, timeSec) {
   ctx.stroke();
 
   // Active status beacon
-  const beaconColor = gameState.isRunning ? "#2dd4bf" : "#f59e0b";
-  ctx.fillStyle = beaconColor;
+  ctx.fillStyle = gameState.isRunning && isActive ? "#2dd4bf" : "#f59e0b";
   ctx.beginPath();
   ctx.arc(x + 10, y + 14, 3.8, 0, Math.PI * 2);
   ctx.fill();
 
+  // Pin-lock objects mounted above the solenoid
+  drawPinLocks(solenoid);
+
   // Label
-  ctx.fillStyle = "#cbd5e1";
+  ctx.fillStyle = isActive ? "#5eead4" : "#cbd5e1";
   ctx.font = "700 11px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(label, x, y + 44);
   ctx.textAlign = "left";
 }
 
+function drawPulseAndPinEffects() {
+  // Expanding pulse indicator rings
+  for (const ring of gameState.pulseRings) {
+    ctx.strokeStyle = ring.color;
+    ctx.globalAlpha = Math.max(0, ring.alpha);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Pin-lock activation spark particles
+  for (const fx of gameState.pinEffects) {
+    ctx.fillStyle = fx.color;
+    ctx.globalAlpha = Math.max(0, fx.life / fx.maxLife);
+    ctx.beginPath();
+    ctx.arc(fx.x, fx.y, fx.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
 function drawPlayerCharacter(player, timeSec) {
   const { x, y, radius } = player;
   const ringPulse = 0.55 + Math.sin(timeSec * 3.2) * 0.25;
 
-  // Visible position ring on the ground
   ctx.strokeStyle = `rgba(45, 212, 191, ${ringPulse})`;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.ellipse(x, y + 16, radius + 7, 9, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Ground shadow
   ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
   ctx.beginPath();
   ctx.ellipse(x, y + 16, radius, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Back-mounted pressure stabilizer pack
   ctx.fillStyle = "#334155";
   ctx.strokeStyle = "#64748b";
   ctx.lineWidth = 1.5;
   ctx.fillRect(x - radius - 4, y - 8, 8, 16);
   ctx.strokeRect(x - radius - 4, y - 8, 8, 16);
 
-  // Stealth operator suit body
   ctx.fillStyle = "#1e293b";
   ctx.strokeStyle = "#2dd4bf";
   ctx.lineWidth = 2.5;
@@ -524,11 +735,9 @@ function drawPlayerCharacter(player, timeSec) {
   ctx.fill();
   ctx.stroke();
 
-  // Operator visor
   ctx.fillStyle = "#2dd4bf";
   ctx.fillRect(x + 2, y - 6, 12, 6);
 
-  // Label
   ctx.fillStyle = "#e8f1f2";
   ctx.font = "700 11px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
@@ -536,18 +745,81 @@ function drawPlayerCharacter(player, timeSec) {
   ctx.textAlign = "left";
 }
 
+function drawRhythmicTimingBar() {
+  const barWidth = 320;
+  const barHeight = 16;
+  const barX = (canvas.width - barWidth) / 2;
+  const barY = canvas.height - 52;
+
+  // Backing panel
+  ctx.fillStyle = "rgba(11, 17, 20, 0.86)";
+  ctx.strokeStyle = "#2a404b";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(barX - 14, barY - 24, barWidth + 28, 56);
+  ctx.strokeRect(barX - 14, barY - 24, barWidth + 28, 56);
+
+  // Control hint label
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "700 10px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("RHYTHMIC PULSE TIMING — PRESS [SPACE] OR CLICK", canvas.width / 2, barY - 8);
+
+  // Track
+  ctx.fillStyle = "#0b1317";
+  ctx.fillRect(barX, barY, barWidth, barHeight);
+
+  // Good Timing zone (middle 40%)
+  const goodWidth = barWidth * 0.40;
+  ctx.fillStyle = "rgba(245, 158, 11, 0.35)";
+  ctx.fillRect(barX + (barWidth - goodWidth) / 2, barY, goodWidth, barHeight);
+
+  // Perfect Pulse zone (middle 16%)
+  const perfectWidth = barWidth * 0.16;
+  ctx.fillStyle = "rgba(45, 212, 191, 0.55)";
+  ctx.fillRect(barX + (barWidth - perfectWidth) / 2, barY, perfectWidth, barHeight);
+
+  // Center target line
+  ctx.fillStyle = "#e8f1f2";
+  ctx.fillRect(canvas.width / 2 - 1, barY - 2, 2, barHeight + 4);
+
+  // Moving timing cursor
+  const cursorNorm = 0.5 + 0.5 * Math.sin(gameState.rhythmPhase);
+  const cursorX = barX + cursorNorm * barWidth;
+
+  ctx.fillStyle = "#fde047";
+  ctx.fillRect(cursorX - 3, barY - 4, 6, barHeight + 8);
+  ctx.textAlign = "left";
+}
+
+function drawFeedbackMessage() {
+  if (gameState.feedback.timer <= 0 || !gameState.feedback.text) {
+    return;
+  }
+
+  const alpha = Math.min(1, gameState.feedback.timer * 1.4);
+  const yOffset = (1.15 - gameState.feedback.timer) * 14;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = "800 20px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(8, 13, 16, 0.75)";
+  ctx.fillText(gameState.feedback.text, canvas.width / 2 + 1, canvas.height - 92 - yOffset + 2);
+  ctx.fillStyle = gameState.feedback.color;
+  ctx.fillText(gameState.feedback.text, canvas.width / 2, canvas.height - 92 - yOffset);
+  ctx.restore();
+}
+
 function drawAtmosphericOverlay() {
   const w = canvas.width;
   const h = canvas.height;
 
-  // Subtle edge vignette for depth
   const vignette = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.28, w * 0.5, h * 0.5, w * 0.68);
   vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
   vignette.addColorStop(1, "rgba(4, 9, 12, 0.45)");
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, w, h);
 
-  // Sector watermark
   const currentLevel = LEVELS[gameState.currentLevelIndex];
   ctx.fillStyle = "rgba(232, 241, 242, 0.65)";
   ctx.font = "700 13px 'Segoe UI', sans-serif";
@@ -569,16 +841,19 @@ function renderScene() {
   drawSteamVents(t);
   drawSteamParticles();
 
-  for (const solenoid of gameState.solenoids) {
-    drawSolenoidMachine(solenoid, t);
+  for (let i = 0; i < gameState.solenoids.length; i++) {
+    drawSolenoidMachine(gameState.solenoids[i], i, t);
   }
 
+  drawPulseAndPinEffects();
   drawPlayerCharacter(gameState.player, t);
   drawAtmosphericOverlay();
+  drawRhythmicTimingBar();
+  drawFeedbackMessage();
 }
 
 // ---------------------------------------------------------
-// Update Loop (Phase 2 Environment & Phase 1 Controls)
+// Update Loop
 // ---------------------------------------------------------
 function update(dt) {
   gameState.elapsedAnimationTime += dt;
@@ -596,12 +871,55 @@ function update(dt) {
     }
   }
 
-  // When started, tick the countdown timer and subtle pressure idle drift
+  // Update solenoid animations
+  for (const s of gameState.solenoids) {
+    if (s.plungerAnim > 0) {
+      s.plungerAnim = Math.max(0, s.plungerAnim - dt * 3.8);
+    }
+    if (s.coilFlash > 0) {
+      s.coilFlash = Math.max(0, s.coilFlash - dt * 2.8);
+    }
+    for (const pin of s.pins) {
+      if (pin.lockFlash > 0) {
+        pin.lockFlash = Math.max(0, pin.lockFlash - dt * 2.2);
+      }
+    }
+  }
+
+  // Update pulse rings
+  for (let i = gameState.pulseRings.length - 1; i >= 0; i--) {
+    const ring = gameState.pulseRings[i];
+    ring.radius += 155 * dt;
+    ring.alpha -= 2.1 * dt;
+    if (ring.alpha <= 0 || ring.radius >= ring.maxRadius) {
+      gameState.pulseRings.splice(i, 1);
+    }
+  }
+
+  // Update pin-lock particle effects
+  for (let i = gameState.pinEffects.length - 1; i >= 0; i--) {
+    const fx = gameState.pinEffects[i];
+    fx.x += fx.vx * dt;
+    fx.y += fx.vy * dt;
+    fx.vy += 90 * dt;
+    fx.life -= dt;
+    if (fx.life <= 0) {
+      gameState.pinEffects.splice(i, 1);
+    }
+  }
+
+  // Update feedback timer
+  if (gameState.feedback.timer > 0) {
+    gameState.feedback.timer = Math.max(0, gameState.feedback.timer - dt);
+  }
+
+  // Active gameplay ticks
   if (gameState.isRunning) {
+    gameState.rhythmPhase += gameState.rhythmSpeed * dt;
     gameState.remainingTime = Math.max(0, gameState.remainingTime - dt);
 
-    const basePressure = LEVELS[gameState.currentLevelIndex].initialPressure;
-    gameState.pressure = basePressure + Math.sin(gameState.elapsedAnimationTime * 1.5) * 3;
+    // Gentle ambient geothermal pressure buildup, clamped to [0, 100]
+    gameState.pressure = clampPressure(gameState.pressure + 0.65 * dt);
 
     if (gameState.remainingTime <= 0) {
       gameState.isRunning = false;
@@ -627,14 +945,45 @@ function gameLoop(timestamp) {
 }
 
 // ---------------------------------------------------------
-// Button Event Handlers
+// Input & Button Event Handlers
 // ---------------------------------------------------------
+window.addEventListener("keydown", (event) => {
+  if (event.code === "Space") {
+    event.preventDefault();
+    if (!event.repeat) {
+      triggerSolenoidPulse();
+    }
+  }
+});
+
+canvas.addEventListener("pointerdown", (event) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const clickX = (event.clientX - rect.left) * scaleX;
+  const clickY = (event.clientY - rect.top) * scaleY;
+
+  // If the player clicked near a specific solenoid, select and pulse it
+  let targetIndex = gameState.activeSolenoidIndex;
+  for (let i = 0; i < gameState.solenoids.length; i++) {
+    const s = gameState.solenoids[i];
+    const dist = Math.hypot(clickX - s.x, clickY - s.y);
+    if (dist <= 48) {
+      targetIndex = i;
+      break;
+    }
+  }
+
+  triggerSolenoidPulse(targetIndex);
+});
+
 startBtn.addEventListener("click", () => {
   if (gameState.remainingTime <= 0) {
     loadLevel(gameState.currentLevelIndex);
   }
   gameState.isRunning = true;
-  statusBadge.textContent = "ACTIVE — GEOTHERMAL BASIN ONLINE";
+  statusBadge.textContent = "ACTIVE — PULSE SOLENOID";
+  startBtn.blur();
   updateHUD();
 });
 
@@ -643,6 +992,7 @@ restartBtn.addEventListener("click", () => {
   gameState.score = 0;
   loadLevel(0);
   statusBadge.textContent = "READY — PRESS START GAME";
+  restartBtn.blur();
 });
 
 // ---------------------------------------------------------
