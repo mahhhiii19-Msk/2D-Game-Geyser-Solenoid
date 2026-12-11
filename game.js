@@ -24,6 +24,7 @@ const lockProgressBadge = document.getElementById("lockProgressBadge");
 const selectLevel1Btn = document.getElementById("selectLevel1Btn");
 const selectLevel2Btn = document.getElementById("selectLevel2Btn");
 const selectLevel3Btn = document.getElementById("selectLevel3Btn");
+const selectLevel4Btn = document.getElementById("selectLevel4Btn");
 const levelIntroOverlay = document.getElementById("levelIntroOverlay");
 const introKicker = document.getElementById("introKicker");
 const introTitle = document.getElementById("introTitle");
@@ -105,15 +106,34 @@ const LEVELS = [
   },
   {
     id: 4,
-    name: "Magma Conduit",
-    timeLimit: 80,
-    initialPressure: 40,
+    name: "Eruption Run",
+    timeLimit: 105,
+    initialPressure: 36,
     redline: 80,
+    requireNodeSequence: true,
+    isNetworkLevel: true,
     solenoids: [
-      { id: "S1", x: 220, y: 340, label: "SOLENOID A", pinCount: 4 },
-      { id: "S2", x: 400, y: 260, label: "SOLENOID B", pinCount: 4 },
-      { id: "S3", x: 580, y: 260, label: "SOLENOID C", pinCount: 4 },
-      { id: "S4", x: 760, y: 340, label: "SOLENOID D", pinCount: 4 }
+      { id: "N1", x: 150, y: 340, label: "NODE 1", chamberId: "A", order: 1, pinCount: 2, sequence: [0.50, 0.34] },
+      { id: "N2", x: 385, y: 295, label: "NODE 2", chamberId: "A", order: 2, pinCount: 3, sequence: [0.36, 0.66, 0.50] },
+      { id: "N3", x: 575, y: 385, label: "NODE 3", chamberId: "B", order: 3, pinCount: 3, sequence: [0.65, 0.35, 0.50] },
+      { id: "N4", x: 815, y: 340, label: "NODE 4", chamberId: "B", order: 4, pinCount: 3, sequence: [0.32, 0.68, 0.50] }
+    ],
+    networkAuxLinks: [
+      { from: 0, to: 2 },
+      { from: 1, to: 3 }
+    ],
+    pressureChambers: [
+      { id: "A", label: "CHAMBER A", x: 55, y: 245, w: 405, h: 195, basePressure: 38, surgeSpeed: 0.85, phase: 0.4 },
+      { id: "B", label: "CHAMBER B", x: 500, y: 245, w: 405, h: 195, basePressure: 42, surgeSpeed: 0.92, phase: 2.5 }
+    ],
+    eruptionZones: [
+      { label: "FISSURE 1", x: 225, y: 278, w: 92, h: 140, safeDuration: 3.0, warningDuration: 2.0, eruptDuration: 2.2, offset: 0.0 },
+      { label: "FISSURE 2", x: 445, y: 278, w: 80, h: 140, safeDuration: 3.2, warningDuration: 2.0, eruptDuration: 2.2, offset: 2.2 },
+      { label: "FISSURE 3", x: 645, y: 278, w: 92, h: 140, safeDuration: 2.8, warningDuration: 2.0, eruptDuration: 2.2, offset: 4.1 }
+    ],
+    hazardVents: [
+      { x: 365, y: 400, hazardRadius: 32, idleDuration: 2.4, warningDuration: 1.8, eruptDuration: 1.8, offset: 0.6 },
+      { x: 605, y: 275, hazardRadius: 32, idleDuration: 2.4, warningDuration: 1.8, eruptDuration: 1.8, offset: 3.0 }
     ]
   },
   {
@@ -221,6 +241,7 @@ const gameState = {
   keysPressed: {},
   solenoids: [],
   pressureChambers: [],
+  eruptionZones: [],
   hazardVents: [],
   steamParticles: [],
   pulseRings: [],
@@ -325,6 +346,13 @@ function loadLevel(levelIndex) {
     flashTimer: 0
   }));
 
+  gameState.eruptionZones = (level.eruptionZones || []).map((z) => ({
+    ...z,
+    state: "safe",
+    timeUntilErupt: z.safeDuration + z.warningDuration,
+    timeUntilSafe: 0
+  }));
+
   updateLevelSwitcherUI();
   updateIntroOverlayContent();
   updateHUD();
@@ -334,6 +362,7 @@ function updateLevelSwitcherUI() {
   selectLevel1Btn.classList.toggle("active", gameState.currentLevelIndex === 0);
   selectLevel2Btn.classList.toggle("active", gameState.currentLevelIndex === 1);
   selectLevel3Btn.classList.toggle("active", gameState.currentLevelIndex === 2);
+  selectLevel4Btn.classList.toggle("active", gameState.currentLevelIndex === 3);
 }
 
 function updateIntroOverlayContent() {
@@ -341,7 +370,13 @@ function updateIntroOverlayContent() {
   introKicker.textContent = `LEVEL ${level.id} INTRODUCTION`;
   introTitle.textContent = level.name.toUpperCase();
 
-  if (level.id === 3) {
+  if (level.id === 4) {
+    introText.innerHTML =
+      "Cross the active <strong>Eruption Run</strong> and activate <strong>NODE 1 &rarr; 4</strong> in sequence. " +
+      "Watch <strong>fissure eruption countdowns</strong>, plan movement between safe areas, and manage chamber pressure.";
+    introHint.textContent = "Erupting fissures temporarily block movement \u2022 Move with WASD / Arrows, pulse with SPACE / Click.";
+    beginLevelBtn.textContent = "Start Level 4";
+  } else if (level.id === 3) {
     introText.innerHTML =
       "Navigate the <strong>3 Pressure Chambers</strong> and activate <strong>NODE 1 &rarr; 4</strong> in sequence. " +
       "Avoid standing in <strong>DANGER</strong> chambers (&ge;75%) while timing your rhythmic pulses.";
@@ -478,9 +513,12 @@ function advanceActiveSolenoidIfComplete(solenoid) {
   } else if (level.id === 2) {
     nextLevelBtn.textContent = "Play Level 3";
     restartLevelBtn.textContent = "Restart Level 2";
+  } else if (level.id === 3) {
+    nextLevelBtn.textContent = "Play Level 4";
+    restartLevelBtn.textContent = "Restart Level 3";
   } else {
     nextLevelBtn.textContent = "Play Level 1";
-    restartLevelBtn.textContent = "Restart Level 3";
+    restartLevelBtn.textContent = "Restart Level 4";
   }
 
   levelCompleteOverlay.classList.remove("hidden");
@@ -1239,6 +1277,72 @@ function drawNetworkProgressBar() {
   ctx.textAlign = "left";
 }
 
+function drawEruptionZones(timeSec) {
+  if (gameState.eruptionZones.length === 0) {
+    return;
+  }
+
+  for (const zone of gameState.eruptionZones) {
+    const { x, y, w, h, label, state, timeUntilErupt, timeUntilSafe } = zone;
+
+    if (state === "safe") {
+      ctx.fillStyle = "rgba(45, 212, 191, 0.05)";
+      ctx.strokeStyle = "rgba(45, 212, 191, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "700 9.5px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${label}`, x + w / 2, y + h / 2 - 4);
+      ctx.fillStyle = "#5eead4";
+      ctx.fillText(`SAFE (${timeUntilErupt.toFixed(1)}s)`, x + w / 2, y + h / 2 + 10);
+      ctx.textAlign = "left";
+    } else if (state === "warning") {
+      const pulse = 0.22 + 0.16 * Math.sin(timeSec * 12);
+      ctx.fillStyle = `rgba(245, 158, 11, ${pulse})`;
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+
+      ctx.fillStyle = "#fde047";
+      ctx.font = "800 10px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`! ERUPTION !`, x + w / 2, y + h / 2 - 4);
+      ctx.fillText(`${timeUntilErupt.toFixed(1)}s`, x + w / 2, y + h / 2 + 10);
+      ctx.textAlign = "left";
+    } else {
+      // Active erupting fissure zone (temporarily blocked)
+      ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+
+      // Animated magma/steam eruption plumes inside zone
+      for (let i = 0; i < 3; i++) {
+        const px = x + (w * (i + 1)) / 4;
+        const progress = (timeSec * 1.6 + i * 0.33) % 1;
+        const py = y + h - 18 - progress * (h - 24);
+        const pr = 8 + progress * 10;
+        ctx.fillStyle = `rgba(251, 146, 60, ${(1 - progress) * 0.65})`;
+        ctx.beginPath();
+        ctx.arc(px + Math.sin(timeSec * 9 + i) * 5, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "#fecaca";
+      ctx.font = "800 10px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("BLOCKED", x + w / 2, y + h / 2 - 4);
+      ctx.fillText(`CLEAR ${timeUntilSafe.toFixed(1)}s`, x + w / 2, y + h / 2 + 10);
+      ctx.textAlign = "left";
+    }
+  }
+}
+
 function drawPressureChambers(timeSec) {
   if (gameState.pressureChambers.length === 0) {
     return;
@@ -1485,6 +1589,7 @@ function renderScene() {
   drawRockyBasinGround();
   drawSteamCorridorArchitecture();
   drawPressureChambers(t);
+  drawEruptionZones(t);
   drawThermalCracks(t);
 
   for (const pool of GEOTHERMAL_POOLS) {
@@ -1561,6 +1666,61 @@ function updatePressureChambers(dt) {
         // Safe chamber helps vent central pressure slightly faster
         gameState.pressure = Math.max(PRESSURE_VENT_FLOOR, clampPressure(gameState.pressure - 2.0 * dt));
       }
+    }
+  }
+}
+
+function updateEruptionZones() {
+  for (const zone of gameState.eruptionZones) {
+    const eruptStart = zone.safeDuration + zone.warningDuration;
+    const totalCycle = eruptStart + zone.eruptDuration;
+    const cycleTime = (gameState.elapsedAnimationTime + zone.offset) % totalCycle;
+
+    if (cycleTime < zone.safeDuration) {
+      zone.state = "safe";
+      zone.timeUntilErupt = eruptStart - cycleTime;
+      zone.timeUntilSafe = 0;
+    } else if (cycleTime < eruptStart) {
+      zone.state = "warning";
+      zone.timeUntilErupt = eruptStart - cycleTime;
+      zone.timeUntilSafe = 0;
+    } else {
+      zone.state = "erupting";
+      zone.timeUntilErupt = 0;
+      zone.timeUntilSafe = totalCycle - cycleTime;
+    }
+  }
+}
+
+function handleEruptionZoneContact() {
+  const px = gameState.player.x;
+  const py = gameState.player.y;
+  const r = gameState.player.radius * 0.6;
+
+  for (const zone of gameState.eruptionZones) {
+    if (zone.state !== "erupting") {
+      continue;
+    }
+    const inside =
+      px + r > zone.x &&
+      px - r < zone.x + zone.w &&
+      py + r > zone.y &&
+      py - r < zone.y + zone.h;
+
+    if (inside) {
+      // Push player horizontally to nearest safe side of the eruption zone
+      const distLeft = Math.abs(px - zone.x);
+      const distRight = Math.abs(zone.x + zone.w - px);
+      gameState.player.x = distLeft < distRight ? zone.x - r - 4 : zone.x + zone.w + r + 4;
+
+      if (gameState.hazardCooldownTimer <= 0) {
+        gameState.hazardCooldownTimer = 0.85;
+        gameState.playerHazardFlash = 0.7;
+        gameState.pressure = clampPressure(gameState.pressure + 15);
+        gameState.pulseCooldownTimer = 0.45;
+        showFeedback("Eruption Zone! Move to Safe Ground", "#f87171");
+      }
+      return;
     }
   }
 }
@@ -1662,12 +1822,31 @@ function updatePlayerMovement(dt) {
     }
   }
 
+  // Block movement through active erupting fissure zones
+  const r = gameState.player.radius * 0.6;
+  for (const zone of gameState.eruptionZones) {
+    if (zone.state !== "erupting") {
+      continue;
+    }
+    if (
+      candidateX + r > zone.x &&
+      candidateX - r < zone.x + zone.w &&
+      candidateY + r > zone.y &&
+      candidateY - r < zone.y + zone.h
+    ) {
+      gameState.playerHazardFlash = 0.5;
+      showFeedback("Eruption Blocked! Wait for Clear", "#f87171");
+      return;
+    }
+  }
+
   gameState.player.x = candidateX;
   gameState.player.y = candidateY;
 }
 
 function update(dt) {
   gameState.elapsedAnimationTime += dt;
+  updateEruptionZones();
   updateHazardVents();
 
   // Animate rising, drifting, expanding steam from vents
@@ -1741,6 +1920,7 @@ function update(dt) {
   if (gameState.isRunning) {
     updatePlayerMovement(dt);
     updatePressureChambers(dt);
+    handleEruptionZoneContact();
     handleUnsafeSteamContact();
     gameState.rhythmPhase += gameState.rhythmSpeed * dt;
     gameState.remainingTime = Math.max(0, gameState.remainingTime - dt);
@@ -1883,7 +2063,7 @@ retryLevelBtn.addEventListener("click", () => {
 });
 
 nextLevelBtn.addEventListener("click", () => {
-  const nextIndex = (gameState.currentLevelIndex + 1) % 3;
+  const nextIndex = (gameState.currentLevelIndex + 1) % 4;
   switchToLevel(nextIndex, true);
   nextLevelBtn.blur();
 });
@@ -1901,6 +2081,11 @@ selectLevel2Btn.addEventListener("click", () => {
 selectLevel3Btn.addEventListener("click", () => {
   switchToLevel(2, false);
   selectLevel3Btn.blur();
+});
+
+selectLevel4Btn.addEventListener("click", () => {
+  switchToLevel(3, false);
+  selectLevel4Btn.blur();
 });
 
 // ---------------------------------------------------------
