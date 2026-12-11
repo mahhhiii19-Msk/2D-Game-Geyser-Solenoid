@@ -26,10 +26,13 @@
         <span id="hudLevel" class="hud-value">1 / 5</span>
       </div>
 
-      <div class="hud-card hud-gauge-card">
+      <div id="pressureGaugeCard" class="hud-card hud-gauge-card state-safe">
         <div class="gauge-header">
           <span class="hud-label">Central Pressure Gauge</span>
-          <span id="hudPressureText" class="hud-value">32%</span>
+          <div class="gauge-readout">
+            <span id="hudPressureState" class="pressure-state state-safe">SAFE</span>
+            <span id="hudPressureText" class="hud-value">32%</span>
+          </div>
         </div>
         <div class="pressure-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="32">
           <div id="pressureFill" class="pressure-fill"></div>
@@ -48,8 +51,9 @@
       </div>
     </section>
 
-    <main class="canvas-stage">
+    <main id="canvasStage" class="canvas-stage">
       <canvas id="gameCanvas" width="960" height="540" aria-label="Geyser Solenoid Game Area"></canvas>
+      <div id="pressureWarningBanner" class="pressure-warning-banner hidden">HIGH PRESSURE WARNING</div>
       <div id="lockProgressBadge" class="lock-progress-badge">LOCKS ACTIVATED: 0 / 3</div>
       <div id="statusBadge" class="status-badge">READY — PRESS START GAME</div>
 

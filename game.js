@@ -10,11 +10,15 @@ const ctx = canvas.getContext("2d");
 const startBtn = document.getElementById("startBtn");
 const restartBtn = document.getElementById("restartBtn");
 const hudLevel = document.getElementById("hudLevel");
+const pressureGaugeCard = document.getElementById("pressureGaugeCard");
+const hudPressureState = document.getElementById("hudPressureState");
 const hudPressureText = document.getElementById("hudPressureText");
 const pressureFill = document.getElementById("pressureFill");
 const pressureTrack = document.querySelector(".pressure-track");
 const hudScore = document.getElementById("hudScore");
 const hudTime = document.getElementById("hudTime");
+const canvasStage = document.getElementById("canvasStage");
+const pressureWarningBanner = document.getElementById("pressureWarningBanner");
 const statusBadge = document.getElementById("statusBadge");
 const lockProgressBadge = document.getElementById("lockProgressBadge");
 const levelIntroOverlay = document.getElementById("levelIntroOverlay");
@@ -150,6 +154,9 @@ const BASIN_ROCKS = [
 // ---------------------------------------------------------
 const MAX_PRESSURE = 100;
 const MIN_PRESSURE = 0;
+const PRESSURE_WARNING_THRESHOLD = 55;
+const PRESSURE_CRITICAL_THRESHOLD = 80;
+const PRESSURE_VENT_FLOOR = 15;
 
 const gameState = {
   isRunning: false,
@@ -158,6 +165,8 @@ const gameState = {
   activeSolenoidIndex: 0,
   score: 0,
   pressure: LEVELS[0].initialPressure,
+  displayPressure: LEVELS[0].initialPressure,
+  pulseCooldownTimer: 0,
   remainingTime: LEVELS[0].timeLimit,
   lastTimestamp: 0,
   elapsedAnimationTime: 0,
@@ -181,6 +190,16 @@ const gameState = {
 
 function clampPressure(value) {
   return Math.max(MIN_PRESSURE, Math.min(MAX_PRESSURE, value));
+}
+
+function getPressureState(pressure) {
+  if (pressure >= PRESSURE_CRITICAL_THRESHOLD) {
+    return "critical";
+  }
+  if (pressure >= PRESSURE_WARNING_THRESHOLD) {
+    return "warning";
+  }
+  return "safe";
 }
 
 function createPinLocks(count) {
@@ -225,6 +244,8 @@ function loadLevel(levelIndex) {
   gameState.levelCompleted = false;
   gameState.activeSolenoidIndex = 0;
   gameState.pressure = clampPressure(level.initialPressure);
+  gameState.displayPressure = gameState.pressure;
+  gameState.pulseCooldownTimer = 0;
   gameState.remainingTime = level.timeLimit;
   gameState.rhythmPhase = 0;
   gameState.player.x = 140;
@@ -258,15 +279,35 @@ function getActivatedLockCount() {
 
 function updateHUD() {
   const levelNumber = gameState.currentLevelIndex + 1;
-  const clampedPressure = clampPressure(gameState.pressure);
+  const clampedPressure = clampPressure(gameState.displayPressure);
   const roundedPressure = Math.round(clampedPressure);
+  const pressureState = getPressureState(clampedPressure);
   const activatedCount = getActivatedLockCount();
   const totalLocks = gameState.solenoids.length;
 
   hudLevel.textContent = `${levelNumber} / ${LEVELS.length}`;
   hudPressureText.textContent = `${roundedPressure}%`;
-  pressureFill.style.width = `${roundedPressure}%`;
+  pressureFill.style.width = `${clampedPressure.toFixed(1)}%`;
   pressureTrack.setAttribute("aria-valuenow", String(roundedPressure));
+
+  // Update pressure state badges & warnings
+  const stateClass = `state-${pressureState}`;
+  pressureGaugeCard.className = `hud-card hud-gauge-card ${stateClass}`;
+  hudPressureState.className = `pressure-state ${stateClass}`;
+  hudPressureState.textContent = pressureState.toUpperCase();
+
+  canvasStage.classList.toggle("critical-pressure", pressureState === "critical");
+
+  if (pressureState === "critical") {
+    pressureWarningBanner.textContent = "CRITICAL REDLINE — WAIT FOR PRESSURE TO VENT!";
+    pressureWarningBanner.className = "pressure-warning-banner critical";
+  } else if (pressureState === "warning") {
+    pressureWarningBanner.textContent = "HIGH PRESSURE WARNING — PACE YOUR PULSES";
+    pressureWarningBanner.className = "pressure-warning-banner warning";
+  } else {
+    pressureWarningBanner.className = "pressure-warning-banner hidden";
+  }
+
   hudScore.textContent = String(gameState.score);
   hudTime.textContent = formatTime(gameState.remainingTime);
   lockProgressBadge.textContent = `LOCKS ACTIVATED: ${activatedCount} / ${totalLocks}`;
@@ -335,6 +376,7 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
   // Trigger plunger snap & coil flash
   solenoid.plungerAnim = 1.0;
   solenoid.coilFlash = 1.0;
+  gameState.pulseCooldownTimer = 0.55;
 
   // Evaluate rhythmic timing (cursor oscillates 0..1, center target is 0.5)
   const cursorPos = 0.5 + 0.5 * Math.sin(gameState.rhythmPhase);
@@ -346,20 +388,20 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     // Perfect Pulse
     pulseColor = "#2dd4bf";
     gameState.score += 100;
-    gameState.pressure = clampPressure(gameState.pressure - 6);
+    gameState.pressure = clampPressure(gameState.pressure + 6);
     showFeedback("Perfect Pulse", "#2dd4bf");
     activateNextPinLock(solenoid, pulseColor);
   } else if (distanceFromCenter <= 0.20) {
     // Good Timing
     pulseColor = "#f59e0b";
     gameState.score += 50;
-    gameState.pressure = clampPressure(gameState.pressure - 2);
+    gameState.pressure = clampPressure(gameState.pressure + 11);
     showFeedback("Good Timing", "#fbbf24");
     activateNextPinLock(solenoid, pulseColor);
   } else {
     // Missed Pulse
     pulseColor = "#ef4444";
-    gameState.pressure = clampPressure(gameState.pressure + 8);
+    gameState.pressure = clampPressure(gameState.pressure + 18);
     showFeedback("Missed Pulse", "#f87171");
   }
 
@@ -837,7 +879,12 @@ function drawAtmosphericOverlay() {
 
   const vignette = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.28, w * 0.5, h * 0.5, w * 0.68);
   vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vignette.addColorStop(1, "rgba(4, 9, 12, 0.45)");
+  if (getPressureState(gameState.displayPressure) === "critical") {
+    const redPulse = 0.28 + 0.16 * Math.sin(gameState.elapsedAnimationTime * 6);
+    vignette.addColorStop(1, `rgba(185, 28, 28, ${redPulse})`);
+  } else {
+    vignette.addColorStop(1, "rgba(4, 9, 12, 0.45)");
+  }
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, w, h);
 
@@ -939,8 +986,18 @@ function update(dt) {
     gameState.rhythmPhase += gameState.rhythmSpeed * dt;
     gameState.remainingTime = Math.max(0, gameState.remainingTime - dt);
 
-    // Gentle ambient geothermal pressure buildup, clamped to [0, 100]
-    gameState.pressure = clampPressure(gameState.pressure + 0.65 * dt);
+    // Gradually vent pressure over time after a brief post-pulse cooldown
+    if (gameState.pulseCooldownTimer > 0) {
+      gameState.pulseCooldownTimer = Math.max(0, gameState.pulseCooldownTimer - dt);
+    } else if (gameState.pressure > PRESSURE_VENT_FLOOR) {
+      gameState.pressure = Math.max(
+        PRESSURE_VENT_FLOOR,
+        clampPressure(gameState.pressure - 5.5 * dt)
+      );
+    }
+
+    // Smooth visual interpolation for the pressure gauge
+    gameState.displayPressure += (gameState.pressure - gameState.displayPressure) * Math.min(1, dt * 10);
 
     if (gameState.remainingTime <= 0) {
       gameState.isRunning = false;
