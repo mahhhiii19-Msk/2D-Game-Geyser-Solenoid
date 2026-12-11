@@ -35,6 +35,7 @@ const selectLevel1Btn = document.getElementById("selectLevel1Btn");
 const selectLevel2Btn = document.getElementById("selectLevel2Btn");
 const selectLevel3Btn = document.getElementById("selectLevel3Btn");
 const selectLevel4Btn = document.getElementById("selectLevel4Btn");
+const selectLevel5Btn = document.getElementById("selectLevel5Btn");
 const levelIntroOverlay = document.getElementById("levelIntroOverlay");
 const introKicker = document.getElementById("introKicker");
 const introTitle = document.getElementById("introTitle");
@@ -156,15 +157,47 @@ const LEVELS = [
   },
   {
     id: 5,
-    name: "Central Caldera Core",
-    timeLimit: 75,
-    initialPressure: 45,
+    name: "Geothermal Core",
+    timeLimit: 115,
+    initialPressure: 38,
     redline: 80,
+    requireNodeSequence: true,
+    isNetworkLevel: true,
+    hasEruptionControl: true,
+    isCoreLevel: true,
+    coreCenter: { x: 480, y: 358 },
+    lavaPools: [
+      { cx: 255, cy: 468, rx: 88, ry: 20, phase: 0.4 },
+      { cx: 705, cy: 468, rx: 88, ry: 20, phase: 2.1 }
+    ],
     solenoids: [
-      { id: "S1", x: 200, y: 320, label: "SOLENOID A", pinCount: 4 },
-      { id: "S2", x: 380, y: 245, label: "SOLENOID B", pinCount: 5 },
-      { id: "S3", x: 580, y: 245, label: "SOLENOID C", pinCount: 5 },
-      { id: "S4", x: 760, y: 320, label: "SOLENOID D", pinCount: 4 }
+      { id: "N1", x: 155, y: 340, label: "NODE 1", chamberId: "A", order: 1, pinCount: 2, sequence: [0.50, 0.34] },
+      { id: "N2", x: 350, y: 275, label: "NODE 2", chamberId: "B", order: 2, pinCount: 3, sequence: [0.36, 0.66, 0.50] },
+      { id: "N3", x: 610, y: 275, label: "NODE 3", chamberId: "B", order: 3, pinCount: 3, sequence: [0.65, 0.35, 0.50] },
+      { id: "N4", x: 805, y: 340, label: "NODE 4", chamberId: "C", order: 4, pinCount: 3, sequence: [0.32, 0.68, 0.50] }
+    ],
+    networkAuxLinks: [
+      { from: 0, to: 2 },
+      { from: 1, to: 3 }
+    ],
+    pressureChambers: [
+      { id: "A", label: "CHAMBER A", x: 55, y: 245, w: 225, h: 195, basePressure: 38, surgeSpeed: 0.88, phase: 0.2 },
+      { id: "B", label: "CHAMBER B", x: 300, y: 245, w: 360, h: 195, basePressure: 44, surgeSpeed: 0.96, phase: 1.9 },
+      { id: "C", label: "CHAMBER C", x: 680, y: 245, w: 225, h: 195, basePressure: 40, surgeSpeed: 0.90, phase: 3.8 }
+    ],
+    safeZones: [
+      { label: "SAFE ZONE 1", x: 95, y: 280, w: 120, h: 140 },
+      { label: "SAFE ZONE 2", x: 300, y: 255, w: 110, h: 115 },
+      { label: "SAFE ZONE 3", x: 550, y: 255, w: 110, h: 115 },
+      { label: "SAFE ZONE 4", x: 745, y: 280, w: 120, h: 140 }
+    ],
+    eruptionZones: [
+      { label: "FISSURE 1", x: 225, y: 280, w: 68, h: 140, safeDuration: 2.8, warningDuration: 2.0, eruptDuration: 2.2, offset: 0.0 },
+      { label: "FISSURE 2", x: 667, y: 280, w: 68, h: 140, safeDuration: 2.8, warningDuration: 2.0, eruptDuration: 2.2, offset: 2.5 }
+    ],
+    hazardVents: [
+      { x: 380, y: 405, hazardRadius: 32, idleDuration: 2.4, warningDuration: 1.8, eruptDuration: 1.9, offset: 0.8 },
+      { x: 580, y: 405, hazardRadius: 32, idleDuration: 2.4, warningDuration: 1.8, eruptDuration: 1.9, offset: 3.1 }
     ]
   }
 ];
@@ -390,6 +423,7 @@ function updateLevelSwitcherUI() {
   selectLevel2Btn.classList.toggle("active", gameState.currentLevelIndex === 1);
   selectLevel3Btn.classList.toggle("active", gameState.currentLevelIndex === 2);
   selectLevel4Btn.classList.toggle("active", gameState.currentLevelIndex === 3);
+  selectLevel5Btn.classList.toggle("active", gameState.currentLevelIndex === 4);
 }
 
 function updateIntroOverlayContent() {
@@ -397,7 +431,13 @@ function updateIntroOverlayContent() {
   introKicker.textContent = `LEVEL ${level.id} INTRODUCTION`;
   introTitle.textContent = level.name.toUpperCase();
 
-  if (level.id === 4) {
+  if (level.id === 5) {
+    introText.innerHTML =
+      "Final Sector! Activate <strong>NODE 1 &rarr; 4</strong> in sequence and bring the " +
+      "<strong>Geothermal Core</strong> to <strong>100% stabilization</strong> while surviving lava fissures and steam hazards.";
+    introHint.textContent = "Move with WASD / Arrows \u2022 Pulse with SPACE / Click from Safe Zones.";
+    beginLevelBtn.textContent = "Start Level 5";
+  } else if (level.id === 4) {
     introText.innerHTML =
       "Cross the active <strong>Eruption Run</strong> and activate <strong>NODE 1 &rarr; 4</strong> in sequence. " +
       "Watch <strong>fissure eruption countdowns</strong>, plan movement between safe areas, and manage chamber pressure.";
@@ -633,15 +673,23 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     return;
   }
 
-  // All locks/nodes (and stabilization if Level 4) are complete
+  // All locks/nodes (and stabilization if Level 4/5) are complete
   const itemLabel = level.isNetworkLevel ? "solenoid nodes" : "pin-locks";
   gameState.isRunning = false;
   gameState.levelCompleted = true;
-  statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
-  completeTitle.textContent = `LEVEL ${level.id} COMPLETED`;
-  const stabNote = level.hasEruptionControl ? " Caldera 100% stabilized." : "";
-  levelCompleteStats.textContent =
-    `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} ${itemLabel} activated.${stabNote} Final Score: ${gameState.score}.`;
+
+  if (level.id === 5) {
+    statusBadge.textContent = "VICTORY — GEOTHERMAL CORE STABILIZED";
+    completeTitle.textContent = "VICTORY! CORE STABILIZED";
+    levelCompleteStats.textContent =
+      `You completed all 5 levels of Geyser Solenoid! All 4/4 nodes activated and core 100% stabilized. Final Score: ${gameState.score}.`;
+  } else {
+    statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
+    completeTitle.textContent = `LEVEL ${level.id} COMPLETED`;
+    const stabNote = level.hasEruptionControl ? " Caldera 100% stabilized." : "";
+    levelCompleteStats.textContent =
+      `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} ${itemLabel} activated.${stabNote} Final Score: ${gameState.score}.`;
+  }
 
   if (level.id === 1) {
     nextLevelBtn.textContent = "Play Level 2";
@@ -652,9 +700,12 @@ function advanceActiveSolenoidIfComplete(solenoid) {
   } else if (level.id === 3) {
     nextLevelBtn.textContent = "Play Level 4";
     restartLevelBtn.textContent = "Restart Level 3";
-  } else {
-    nextLevelBtn.textContent = "Play Level 1";
+  } else if (level.id === 4) {
+    nextLevelBtn.textContent = "Play Level 5";
     restartLevelBtn.textContent = "Restart Level 4";
+  } else {
+    nextLevelBtn.textContent = "Play Again (Lvl 1)";
+    restartLevelBtn.textContent = "Restart Level 5";
   }
 
   levelCompleteOverlay.classList.remove("hidden");
@@ -1437,6 +1488,81 @@ function drawNetworkProgressBar() {
   ctx.textAlign = "left";
 }
 
+function drawGeothermalCoreEnvironment(timeSec) {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.isCoreLevel) {
+    return;
+  }
+
+  // Deep volcanic magma floor tint
+  ctx.fillStyle = "rgba(124, 45, 18, 0.16)";
+  ctx.fillRect(0, 220, canvas.width, canvas.height - 220);
+
+  // Glowing lava pools
+  if (level.lavaPools) {
+    for (const pool of level.lavaPools) {
+      const pulse = 0.82 + 0.18 * Math.sin(timeSec * 2.1 + pool.phase);
+      ctx.fillStyle = "rgba(127, 29, 29, 0.55)";
+      ctx.beginPath();
+      ctx.ellipse(pool.cx, pool.cy, pool.rx + 8, pool.ry + 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const lavaGrad = ctx.createRadialGradient(pool.cx, pool.cy, 4, pool.cx, pool.cy, pool.rx);
+      lavaGrad.addColorStop(0, `rgba(253, 224, 71, ${0.85 * pulse})`);
+      lavaGrad.addColorStop(0.55, `rgba(234, 88, 12, ${0.75 * pulse})`);
+      lavaGrad.addColorStop(1, "rgba(127, 29, 29, 0.9)");
+      ctx.fillStyle = lavaGrad;
+      ctx.beginPath();
+      ctx.ellipse(pool.cx, pool.cy, pool.rx, pool.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Central Geothermal Energy Core
+  if (level.coreCenter) {
+    const { x, y } = level.coreCenter;
+    const isStabilized = gameState.stabilization >= 80;
+    const coreColor = isStabilized ? "45, 212, 191" : "249, 115, 22";
+    const pulse = 0.78 + 0.22 * Math.sin(timeSec * 4.2);
+
+    // Outer containment ring
+    ctx.strokeStyle = `rgba(${coreColor}, 0.45)`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, 38, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rotating orbital segments
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(timeSec * 1.1);
+    ctx.strokeStyle = isStabilized ? "#5eead4" : "#fbbf24";
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, i * (Math.PI / 2), i * (Math.PI / 2) + 0.85);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glowing plasma core
+    const coreGrad = ctx.createRadialGradient(x, y, 3, x, y, 24);
+    coreGrad.addColorStop(0, "#fef08a");
+    coreGrad.addColorStop(0.5, `rgba(${coreColor}, ${0.9 * pulse})`);
+    coreGrad.addColorStop(1, `rgba(${coreColor}, 0)`);
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(x, y, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#e8f1f2";
+    ctx.font = "800 9.5px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("ENERGY CORE", x, y + 50);
+    ctx.textAlign = "left";
+  }
+}
+
 function drawSafeZones(timeSec) {
   if (gameState.safeZones.length === 0) {
     return;
@@ -1775,6 +1901,7 @@ function renderScene() {
   drawSkyAndMountains(t);
   drawRockyBasinGround();
   drawSteamCorridorArchitecture();
+  drawGeothermalCoreEnvironment(t);
   drawPressureChambers(t);
   drawSafeZones(t);
   drawEruptionZones(t);
@@ -2280,7 +2407,7 @@ retryLevelBtn.addEventListener("click", () => {
 });
 
 nextLevelBtn.addEventListener("click", () => {
-  const nextIndex = (gameState.currentLevelIndex + 1) % 4;
+  const nextIndex = (gameState.currentLevelIndex + 1) % 5;
   switchToLevel(nextIndex, true);
   nextLevelBtn.blur();
 });
@@ -2303,6 +2430,11 @@ selectLevel3Btn.addEventListener("click", () => {
 selectLevel4Btn.addEventListener("click", () => {
   switchToLevel(3, false);
   selectLevel4Btn.blur();
+});
+
+selectLevel5Btn.addEventListener("click", () => {
+  switchToLevel(4, false);
+  selectLevel5Btn.blur();
 });
 
 // ---------------------------------------------------------
