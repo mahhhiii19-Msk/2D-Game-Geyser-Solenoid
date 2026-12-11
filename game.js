@@ -9,6 +9,8 @@ const ctx = canvas.getContext("2d");
 // HUD & Control Elements
 const startBtn = document.getElementById("startBtn");
 const restartBtn = document.getElementById("restartBtn");
+const muteBtn = document.getElementById("muteBtn");
+const openLevelSelectBtn = document.getElementById("openLevelSelectBtn");
 const hudLevel = document.getElementById("hudLevel");
 const pressureGaugeCard = document.getElementById("pressureGaugeCard");
 const hudPressureState = document.getElementById("hudPressureState");
@@ -49,9 +51,14 @@ const beginLevelBtn = document.getElementById("beginLevelBtn");
 const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
 const completeTitle = document.getElementById("completeTitle");
 const levelCompleteStats = document.getElementById("levelCompleteStats");
+const victoryAchievements = document.getElementById("victoryAchievements");
 const nextLevelBtn = document.getElementById("nextLevelBtn");
 const restartLevelBtn = document.getElementById("restartLevelBtn");
 const levelSelectBtn = document.getElementById("levelSelectBtn");
+const levelSelectOverlay = document.getElementById("levelSelectOverlay");
+const levelSelectGrid = document.getElementById("levelSelectGrid");
+const unlockAllBtn = document.getElementById("unlockAllBtn");
+const closeLevelSelectBtn = document.getElementById("closeLevelSelectBtn");
 const levelFailOverlay = document.getElementById("levelFailOverlay");
 const failTitle = document.getElementById("failTitle");
 const failReason = document.getElementById("failReason");
@@ -289,6 +296,76 @@ const BASIN_ROCKS = [
 ];
 
 // ---------------------------------------------------------
+// Lightweight Web Audio Sound Engine (Zero Dependencies)
+// ---------------------------------------------------------
+const SoundEngine = {
+  ctx: null,
+  muted: false,
+
+  ensureContext() {
+    if (this.muted) return null;
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume();
+      }
+      return this.ctx;
+    } catch {
+      return null;
+    }
+  },
+
+  playTone(freq, duration, type = "sine", gainVal = 0.08, delay = 0) {
+    const audioCtx = this.ensureContext();
+    if (!audioCtx) return;
+    try {
+      const now = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    } catch {
+      // Ignore audio errors so gameplay is never blocked
+    }
+  },
+
+  playPerfect() {
+    this.playTone(587.33, 0.11, "triangle", 0.09, 0);
+    this.playTone(880.0, 0.16, "triangle", 0.09, 0.07);
+  },
+
+  playGood() {
+    this.playTone(440.0, 0.13, "sine", 0.08, 0);
+  },
+
+  playMiss() {
+    this.playTone(145.0, 0.18, "sawtooth", 0.06, 0);
+  },
+
+  playStageClear() {
+    this.playTone(523.25, 0.12, "triangle", 0.09, 0);
+    this.playTone(659.25, 0.12, "triangle", 0.09, 0.09);
+    this.playTone(783.99, 0.2, "triangle", 0.09, 0.18);
+  },
+
+  playVictory() {
+    this.playTone(523.25, 0.14, "triangle", 0.1, 0);
+    this.playTone(659.25, 0.14, "triangle", 0.1, 0.11);
+    this.playTone(783.99, 0.14, "triangle", 0.1, 0.22);
+    this.playTone(1046.5, 0.35, "triangle", 0.11, 0.33);
+  }
+};
+
+// ---------------------------------------------------------
 // Core Game State
 // ---------------------------------------------------------
 const MAX_PRESSURE = 100;
@@ -302,6 +379,8 @@ const gameState = {
   levelCompleted: false,
   levelFailed: false,
   currentLevelIndex: 0,
+  unlockedLevelIndex: 0,
+  completedLevels: new Set(),
   activeSolenoidIndex: 0,
   score: 0,
   pressure: LEVELS[0].initialPressure,
@@ -805,13 +884,14 @@ function advanceActiveSolenoidIfComplete(solenoid) {
       return;
     }
 
-    // All 4 nodes in the current boss stage are completed
+  // All 4 nodes in the current boss stage are completed
     if (gameState.bossStage < 3) {
       gameState.bossHealth = gameState.bossStage === 1 ? 66 : 33;
       gameState.stabilization = clampPressure(gameState.stabilization + 25);
       for (const c of gameState.pressureChambers) {
         adjustChamberPressure(c.id, -12, 1.2);
       }
+      SoundEngine.playStageClear();
       setupBossStage(gameState.bossStage + 1, true);
       return;
     }
@@ -821,7 +901,9 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     gameState.stabilization = 100;
     gameState.isRunning = false;
     gameState.levelCompleted = true;
+    gameState.completedLevels.add(gameState.currentLevelIndex);
     gameState.victorySequenceTimer = 1.8;
+    SoundEngine.playVictory();
     statusBadge.textContent = "VICTORY — GUARDIAN DEFEATED";
     showFeedback("GUARDIAN DEFEATED — CORE STABILIZED!", "#2dd4bf");
     spawnPinActivationEffect(level.coreCenter.x, level.coreCenter.y - 20, "#2dd4bf");
@@ -855,12 +937,19 @@ function advanceActiveSolenoidIfComplete(solenoid) {
   const itemLabel = level.isNetworkLevel ? "solenoid nodes" : "pin-locks";
   gameState.isRunning = false;
   gameState.levelCompleted = true;
+  gameState.completedLevels.add(gameState.currentLevelIndex);
+  gameState.unlockedLevelIndex = Math.max(
+    gameState.unlockedLevelIndex,
+    Math.min(LEVELS.length - 1, gameState.currentLevelIndex + 1)
+  );
+  SoundEngine.playStageClear();
 
   if (level.id === 5) {
     statusBadge.textContent = "VICTORY — GUARDIAN DEFEATED";
     completeTitle.textContent = "VICTORY! GUARDIAN DEFEATED";
     levelCompleteStats.textContent =
       `3 / 3 Boss Stages Cleared & Core 100% Stabilized! Final Score: ${gameState.score}.`;
+    renderVictoryAchievements();
     levelSelectBtn.classList.remove("hidden");
   } else {
     statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
@@ -868,6 +957,7 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     const stabNote = level.hasEruptionControl ? " Caldera 100% stabilized." : "";
     levelCompleteStats.textContent =
       `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} ${itemLabel} activated.${stabNote} Final Score: ${gameState.score}.`;
+    victoryAchievements.classList.add("hidden");
     levelSelectBtn.classList.add("hidden");
   }
 
@@ -981,6 +1071,7 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     if (level.hasBoss) {
       damageBoss(9);
     }
+    SoundEngine.playPerfect();
     showFeedback("Perfect Pulse", "#2dd4bf");
     activateNextPinLock(solenoid, pulseColor);
     if (level.hasEruptionControl && solenoid.pins.every((p) => p.locked)) {
@@ -1001,6 +1092,7 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     if (level.hasBoss) {
       damageBoss(6);
     }
+    SoundEngine.playGood();
     showFeedback("Good Timing", "#fbbf24");
     activateNextPinLock(solenoid, pulseColor);
     if (level.hasEruptionControl && solenoid.pins.every((p) => p.locked)) {
@@ -1017,6 +1109,7 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
       gameState.stabilization = clampPressure(gameState.stabilization - 6);
     }
     gameState.missFlashTimer = 0.45;
+    SoundEngine.playMiss();
     showFeedback("Missed Pulse", "#f87171");
   }
 
@@ -2665,6 +2758,7 @@ function update(dt) {
       completeTitle.textContent = "VICTORY! GUARDIAN DEFEATED";
       levelCompleteStats.textContent =
         `3 / 3 Boss Stages Cleared, 4 / 4 Nodes Activated & Core 100% Stabilized! Final Score: ${gameState.score}.`;
+      renderVictoryAchievements();
       nextLevelBtn.textContent = "Play Again (Lvl 1)";
       restartLevelBtn.textContent = "Restart Level 5";
       levelSelectBtn.classList.remove("hidden");
@@ -2748,6 +2842,10 @@ window.addEventListener("keyup", (event) => {
   gameState.keysPressed[event.code] = false;
 });
 
+window.addEventListener("blur", () => {
+  gameState.keysPressed = {};
+});
+
 canvas.addEventListener("pointerdown", (event) => {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
@@ -2770,6 +2868,59 @@ canvas.addEventListener("pointerdown", (event) => {
   triggerSolenoidPulse(targetIndex);
 });
 
+function renderVictoryAchievements() {
+  const achievements = ["Guardian Defeated", "Core 100% Stabilized"];
+  if (gameState.completedLevels.size >= 5) {
+    achievements.push("5-Sector Master");
+  }
+  if (gameState.score >= 2500) {
+    achievements.push("Precision Operator");
+  }
+  if (gameState.pressure < 70) {
+    achievements.push("Cool Under Pressure");
+  }
+
+  victoryAchievements.innerHTML = achievements
+    .map((label) => `<span class="achievement-chip">\u2605 ${label}</span>`)
+    .join("");
+  victoryAchievements.classList.remove("hidden");
+}
+
+function renderLevelSelectGrid() {
+  levelSelectGrid.innerHTML = "";
+  LEVELS.forEach((level, idx) => {
+    const isCompleted = gameState.completedLevels.has(idx);
+    const isUnlocked = idx <= gameState.unlockedLevelIndex;
+    const statusClass = isCompleted ? "completed" : (isUnlocked ? "unlocked" : "locked");
+    const badgeText = isCompleted ? "COMPLETED \u2713" : (isUnlocked ? "PLAYABLE" : "LOCKED");
+
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = `level-card ${statusClass}`;
+    card.innerHTML =
+      `<span class="level-card-title">Level ${level.id}: ${level.name}</span>` +
+      `<span class="level-card-sub">${level.solenoids.length} Solenoids &bull; ${level.timeLimit}s</span>` +
+      `<span class="level-card-badge ${statusClass}">${badgeText}</span>`;
+
+    card.addEventListener("click", () => {
+      if (!isUnlocked) {
+        showFeedback(`Complete Level ${idx} or Click Unlock All`, "#fbbf24");
+        return;
+      }
+      levelSelectOverlay.classList.add("hidden");
+      switchToLevel(idx, false);
+    });
+
+    levelSelectGrid.appendChild(card);
+  });
+}
+
+function openLevelSelectModal() {
+  gameState.isRunning = false;
+  renderLevelSelectGrid();
+  levelSelectOverlay.classList.remove("hidden");
+}
+
 function startCurrentLevel() {
   if (gameState.remainingTime <= 0 || gameState.levelCompleted || gameState.levelFailed) {
     gameState.score = 0;
@@ -2779,6 +2930,7 @@ function startCurrentLevel() {
   levelIntroOverlay.classList.add("hidden");
   levelCompleteOverlay.classList.add("hidden");
   levelFailOverlay.classList.add("hidden");
+  levelSelectOverlay.classList.add("hidden");
   gameState.isRunning = true;
   const statusVerb = level.requireNodeSequence ? "ACTIVATE NODES IN ORDER" : "ACTIVATE 3 LOCKS";
   statusBadge.textContent = `LEVEL ${level.id}: ${level.name.toUpperCase()} — ${statusVerb}`;
@@ -2793,6 +2945,8 @@ function switchToLevel(levelIndex, autoStart = false) {
   loadLevel(levelIndex);
   levelCompleteOverlay.classList.add("hidden");
   levelFailOverlay.classList.add("hidden");
+  levelSelectOverlay.classList.add("hidden");
+  victoryAchievements.classList.add("hidden");
 
   if (autoStart) {
     startCurrentLevel();
@@ -2832,9 +2986,31 @@ retryLevelBtn.addEventListener("click", () => {
 
 levelSelectBtn.addEventListener("click", () => {
   levelCompleteOverlay.classList.add("hidden");
-  gameState.isRunning = false;
-  statusBadge.textContent = "SELECT A LEVEL (LVL 1–5)";
+  openLevelSelectModal();
   levelSelectBtn.blur();
+});
+
+openLevelSelectBtn.addEventListener("click", () => {
+  openLevelSelectModal();
+  openLevelSelectBtn.blur();
+});
+
+closeLevelSelectBtn.addEventListener("click", () => {
+  levelSelectOverlay.classList.add("hidden");
+  closeLevelSelectBtn.blur();
+});
+
+unlockAllBtn.addEventListener("click", () => {
+  gameState.unlockedLevelIndex = LEVELS.length - 1;
+  renderLevelSelectGrid();
+  unlockAllBtn.blur();
+});
+
+muteBtn.addEventListener("click", () => {
+  SoundEngine.muted = !SoundEngine.muted;
+  muteBtn.setAttribute("aria-pressed", String(SoundEngine.muted));
+  muteBtn.innerHTML = SoundEngine.muted ? "&#128263; Muted" : "&#128266; Sound";
+  muteBtn.blur();
 });
 
 nextLevelBtn.addEventListener("click", () => {

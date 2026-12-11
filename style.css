@@ -126,6 +126,16 @@ body {
   transform: translateY(1px);
 }
 
+.btn:focus-visible {
+  outline: 2px solid var(--accent-teal);
+  outline-offset: 2px;
+}
+
+.btn-icon {
+  padding: 9px 13px;
+  font-size: 0.82rem;
+}
+
 .btn-primary {
   background: linear-gradient(135deg, var(--accent-teal), #14b8a6);
   color: #06211e;
@@ -685,6 +695,105 @@ body {
   gap: 10px;
   flex-wrap: wrap;
   justify-content: center;
+}
+
+/* Phase 20: Level Selection & Victory Achievements */
+.overlay-card-wide {
+  width: min(640px, 95%);
+}
+
+.level-select-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 10px;
+  margin: 6px 0;
+}
+
+.level-card {
+  background: rgba(11, 17, 20, 0.88);
+  border: 1px solid var(--border-mineral);
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: transform 0.14s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.level-card:hover:not(.locked) {
+  transform: translateY(-2px);
+  border-color: var(--accent-teal);
+  background: rgba(20, 34, 41, 0.95);
+}
+
+.level-card.completed {
+  border-color: rgba(45, 212, 191, 0.65);
+}
+
+.level-card.locked {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.level-card-title {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.level-card-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.level-card-badge {
+  align-self: flex-start;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  margin-top: 2px;
+}
+
+.level-card-badge.completed {
+  background: rgba(45, 212, 191, 0.18);
+  color: var(--accent-teal);
+}
+
+.level-card-badge.unlocked {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+.level-card-badge.locked {
+  background: rgba(100, 116, 139, 0.22);
+  color: #94a3b8;
+}
+
+.achievements-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+
+.achievements-list.hidden {
+  display: none;
+}
+
+.achievement-chip {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(45, 212, 191, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  color: #99f6e4;
 }
 
 /* Desktop responsiveness */

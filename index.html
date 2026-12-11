@@ -22,6 +22,8 @@
           <button id="selectLevel4Btn" class="btn btn-level" type="button">Lvl 4</button>
           <button id="selectLevel5Btn" class="btn btn-level" type="button">Lvl 5</button>
         </div>
+        <button id="muteBtn" class="btn btn-secondary btn-icon" type="button" aria-pressed="false" title="Toggle Sound">&#128266; Sound</button>
+        <button id="openLevelSelectBtn" class="btn btn-secondary" type="button">Levels</button>
         <button id="startBtn" class="btn btn-primary" type="button">Start Game</button>
         <button id="restartBtn" class="btn btn-secondary" type="button">Restart</button>
       </div>
@@ -151,6 +153,7 @@
           <p id="levelCompleteStats" class="overlay-text">
             Calm Basin stabilized! All 3/3 pin-locks activated.
           </p>
+          <div id="victoryAchievements" class="achievements-list hidden"></div>
           <div class="overlay-actions">
             <button id="nextLevelBtn" class="btn btn-primary" type="button">Play Level 2</button>
             <button id="restartLevelBtn" class="btn btn-secondary" type="button">Restart Level 1</button>
@@ -169,6 +172,19 @@
           </p>
           <div class="overlay-actions">
             <button id="retryLevelBtn" class="btn btn-primary" type="button">Restart Level</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phase 20: Polished Level Selection Overlay -->
+      <div id="levelSelectOverlay" class="stage-overlay hidden">
+        <div class="overlay-card overlay-card-wide">
+          <span class="overlay-kicker">SECTOR DIRECTORY</span>
+          <h2 class="overlay-title">SELECT LEVEL</h2>
+          <div id="levelSelectGrid" class="level-select-grid"></div>
+          <div class="overlay-actions">
+            <button id="unlockAllBtn" class="btn btn-secondary" type="button">Unlock All (Free Play)</button>
+            <button id="closeLevelSelectBtn" class="btn btn-primary" type="button">Close</button>
           </div>
         </div>
       </div>
