@@ -23,6 +23,7 @@ const statusBadge = document.getElementById("statusBadge");
 const lockProgressBadge = document.getElementById("lockProgressBadge");
 const selectLevel1Btn = document.getElementById("selectLevel1Btn");
 const selectLevel2Btn = document.getElementById("selectLevel2Btn");
+const selectLevel3Btn = document.getElementById("selectLevel3Btn");
 const levelIntroOverlay = document.getElementById("levelIntroOverlay");
 const introKicker = document.getElementById("introKicker");
 const introTitle = document.getElementById("introTitle");
@@ -76,14 +77,25 @@ const LEVELS = [
   },
   {
     id: 3,
-    name: "Silica Faultline",
-    timeLimit: 85,
-    initialPressure: 38,
+    name: "Pressure Zone",
+    timeLimit: 100,
+    initialPressure: 36,
     redline: 80,
+    requireNodeSequence: true,
     solenoids: [
-      { id: "S1", x: 230, y: 290, label: "SOLENOID A", pinCount: 4 },
-      { id: "S2", x: 480, y: 360, label: "SOLENOID B", pinCount: 4 },
-      { id: "S3", x: 730, y: 290, label: "SOLENOID C", pinCount: 4 }
+      { id: "N1", x: 180, y: 325, label: "NODE 1", order: 1, pinCount: 2, sequence: [0.50, 0.34] },
+      { id: "N2", x: 415, y: 295, label: "NODE 2", order: 2, pinCount: 2, sequence: [0.36, 0.66] },
+      { id: "N3", x: 555, y: 380, label: "NODE 3", order: 3, pinCount: 3, sequence: [0.50, 0.30, 0.70] },
+      { id: "N4", x: 780, y: 325, label: "NODE 4", order: 4, pinCount: 3, sequence: [0.68, 0.35, 0.50] }
+    ],
+    pressureChambers: [
+      { id: "A", label: "CHAMBER A", x: 60, y: 245, w: 250, h: 195, basePressure: 44, amplitude: 38, speed: 0.75, phase: 0.0 },
+      { id: "B", label: "CHAMBER B", x: 340, y: 245, w: 280, h: 195, basePressure: 50, amplitude: 36, speed: 0.90, phase: 2.1 },
+      { id: "C", label: "CHAMBER C", x: 650, y: 245, w: 250, h: 195, basePressure: 46, amplitude: 38, speed: 0.82, phase: 4.2 }
+    ],
+    hazardVents: [
+      { x: 325, y: 345, hazardRadius: 34, idleDuration: 2.5, warningDuration: 1.8, eruptDuration: 1.8, offset: 0.5 },
+      { x: 635, y: 345, hazardRadius: 34, idleDuration: 2.5, warningDuration: 1.8, eruptDuration: 1.8, offset: 2.8 }
     ]
   },
   {
@@ -203,6 +215,7 @@ const gameState = {
   },
   keysPressed: {},
   solenoids: [],
+  pressureChambers: [],
   hazardVents: [],
   steamParticles: [],
   pulseRings: [],
@@ -300,6 +313,11 @@ function loadLevel(levelIndex) {
     timeUntilClear: 0
   }));
 
+  gameState.pressureChambers = (level.pressureChambers || []).map((c) => ({
+    ...c,
+    currentPressure: c.basePressure
+  }));
+
   updateLevelSwitcherUI();
   updateIntroOverlayContent();
   updateHUD();
@@ -308,6 +326,7 @@ function loadLevel(levelIndex) {
 function updateLevelSwitcherUI() {
   selectLevel1Btn.classList.toggle("active", gameState.currentLevelIndex === 0);
   selectLevel2Btn.classList.toggle("active", gameState.currentLevelIndex === 1);
+  selectLevel3Btn.classList.toggle("active", gameState.currentLevelIndex === 2);
 }
 
 function updateIntroOverlayContent() {
@@ -315,7 +334,13 @@ function updateIntroOverlayContent() {
   introKicker.textContent = `LEVEL ${level.id} INTRODUCTION`;
   introTitle.textContent = level.name.toUpperCase();
 
-  if (level.id === 2) {
+  if (level.id === 3) {
+    introText.innerHTML =
+      "Navigate the <strong>3 Pressure Chambers</strong> and activate <strong>NODE 1 &rarr; 4</strong> in sequence. " +
+      "Avoid standing in <strong>DANGER</strong> chambers (&ge;75%) while timing your rhythmic pulses.";
+    introHint.textContent = "Chamber pressure rises and falls \u2022 Move with WASD / Arrows, pulse with SPACE / Click.";
+    beginLevelBtn.textContent = "Start Level 3";
+  } else if (level.id === 2) {
     introText.innerHTML =
       "Activate all <strong>4 solenoid nodes</strong> in order (<strong>NODE 1 &rarr; 4</strong>) using rhythmic pulses. " +
       "Follow the glowing conduits, move with <strong>WASD / Arrows</strong>, and avoid erupting steam vents.";
@@ -434,9 +459,12 @@ function advanceActiveSolenoidIfComplete(solenoid) {
   if (level.id === 1) {
     nextLevelBtn.textContent = "Play Level 2";
     restartLevelBtn.textContent = "Restart Level 1";
+  } else if (level.id === 2) {
+    nextLevelBtn.textContent = "Play Level 3";
+    restartLevelBtn.textContent = "Restart Level 2";
   } else {
     nextLevelBtn.textContent = "Play Level 1";
-    restartLevelBtn.textContent = "Restart Level 2";
+    restartLevelBtn.textContent = "Restart Level 3";
   }
 
   levelCompleteOverlay.classList.remove("hidden");
@@ -1092,6 +1120,64 @@ function drawNodeConnections(timeSec) {
   }
 }
 
+function drawPressureChambers(timeSec) {
+  if (gameState.pressureChambers.length === 0) {
+    return;
+  }
+
+  for (const chamber of gameState.pressureChambers) {
+    const p = Math.round(chamber.currentPressure);
+    const isDanger = p >= 75;
+    const isElevated = p >= 50 && p < 75;
+
+    // Chamber floor tint
+    if (isDanger) {
+      const pulse = 0.14 + 0.08 * Math.sin(timeSec * 8);
+      ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
+    } else if (isElevated) {
+      ctx.fillStyle = "rgba(245, 158, 11, 0.09)";
+    } else {
+      ctx.fillStyle = "rgba(45, 212, 191, 0.07)";
+    }
+    ctx.fillRect(chamber.x, chamber.y, chamber.w, chamber.h);
+
+    // Chamber border
+    ctx.strokeStyle = isDanger ? "#ef4444" : (isElevated ? "#f59e0b" : "#2a404b");
+    ctx.lineWidth = isDanger ? 2.5 : 1.5;
+    ctx.strokeRect(chamber.x, chamber.y, chamber.w, chamber.h);
+
+    // Chamber status header & mini pressure bar
+    const statusLabel = isDanger ? "DANGER" : (isElevated ? "ELEVATED" : "SAFE");
+    const statusColor = isDanger ? "#fca5a5" : (isElevated ? "#fbbf24" : "#5eead4");
+
+    ctx.fillStyle = "rgba(11, 17, 20, 0.85)";
+    ctx.fillRect(chamber.x + 8, chamber.y + 6, chamber.w - 16, 22);
+
+    ctx.fillStyle = statusColor;
+    ctx.font = "700 10px 'Segoe UI', sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`${chamber.label}: ${p}% ${statusLabel}`, chamber.x + 14, chamber.y + 20);
+
+    // Mini pressure bar inside chamber header
+    const barW = 54;
+    const barX = chamber.x + chamber.w - barW - 14;
+    const barY = chamber.y + 13;
+    ctx.fillStyle = "#0b1317";
+    ctx.fillRect(barX, barY, barW, 7);
+    ctx.fillStyle = statusColor;
+    ctx.fillRect(barX, barY, (barW * p) / 100, 7);
+
+    // High-pressure danger warning banner at bottom of chamber
+    if (isDanger) {
+      ctx.fillStyle = "#ef4444";
+      ctx.font = "800 10px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("! HIGH PRESSURE ZONE !", chamber.x + chamber.w / 2, chamber.y + chamber.h - 10);
+      ctx.textAlign = "left";
+    }
+  }
+}
+
 function drawSteamCorridorArchitecture() {
   if (gameState.currentLevelIndex !== 1) {
     return;
@@ -1222,6 +1308,7 @@ function renderScene() {
   drawSkyAndMountains(t);
   drawRockyBasinGround();
   drawSteamCorridorArchitecture();
+  drawPressureChambers(t);
   drawThermalCracks(t);
 
   for (const pool of GEOTHERMAL_POOLS) {
@@ -1247,6 +1334,41 @@ function renderScene() {
 // ---------------------------------------------------------
 // Update Loop
 // ---------------------------------------------------------
+function updatePressureChambers(dt) {
+  if (gameState.pressureChambers.length === 0) {
+    return;
+  }
+
+  for (const chamber of gameState.pressureChambers) {
+    chamber.currentPressure = clampPressure(
+      chamber.basePressure + Math.sin(gameState.elapsedAnimationTime * chamber.speed + chamber.phase) * chamber.amplitude
+    );
+
+    // Check if the player is inside this pressure chamber
+    const px = gameState.player.x;
+    const py = gameState.player.y;
+    const inside =
+      px >= chamber.x &&
+      px <= chamber.x + chamber.w &&
+      py >= chamber.y &&
+      py <= chamber.y + chamber.h;
+
+    if (inside) {
+      if (chamber.currentPressure >= 75) {
+        gameState.pressure = clampPressure(gameState.pressure + 6.5 * dt);
+        gameState.pulseCooldownTimer = Math.max(gameState.pulseCooldownTimer, 0.25);
+        if (gameState.playerHazardFlash <= 0) {
+          gameState.playerHazardFlash = 0.5;
+          showFeedback(`Danger! ${chamber.label} Overpressurized`, "#f87171");
+        }
+      } else if (chamber.currentPressure < 45) {
+        // Safe low-pressure chamber helps vent central pressure slightly faster
+        gameState.pressure = Math.max(PRESSURE_VENT_FLOOR, clampPressure(gameState.pressure - 2.0 * dt));
+      }
+    }
+  }
+}
+
 function updateHazardVents() {
   for (const vent of gameState.hazardVents) {
     const releaseStart = vent.idleDuration + vent.warningDuration;
@@ -1422,6 +1544,7 @@ function update(dt) {
   // Active gameplay ticks
   if (gameState.isRunning) {
     updatePlayerMovement(dt);
+    updatePressureChambers(dt);
     handleUnsafeSteamContact();
     gameState.rhythmPhase += gameState.rhythmSpeed * dt;
     gameState.remainingTime = Math.max(0, gameState.remainingTime - dt);
@@ -1564,7 +1687,7 @@ retryLevelBtn.addEventListener("click", () => {
 });
 
 nextLevelBtn.addEventListener("click", () => {
-  const nextIndex = gameState.currentLevelIndex === 0 ? 1 : 0;
+  const nextIndex = (gameState.currentLevelIndex + 1) % 3;
   switchToLevel(nextIndex, true);
   nextLevelBtn.blur();
 });
@@ -1577,6 +1700,11 @@ selectLevel1Btn.addEventListener("click", () => {
 selectLevel2Btn.addEventListener("click", () => {
   switchToLevel(1, false);
   selectLevel2Btn.blur();
+});
+
+selectLevel3Btn.addEventListener("click", () => {
+  switchToLevel(2, false);
+  selectLevel3Btn.blur();
 });
 
 // ---------------------------------------------------------
