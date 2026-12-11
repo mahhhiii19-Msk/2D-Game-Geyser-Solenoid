@@ -54,18 +54,20 @@ const LEVELS = [
   {
     id: 2,
     name: "Steam Corridor",
-    timeLimit: 90,
+    timeLimit: 95,
     initialPressure: 34,
     redline: 80,
+    requireNodeSequence: true,
     solenoids: [
-      { id: "S1", x: 215, y: 330, label: "LOCK 1", pinCount: 2, sequence: [0.50, 0.34] },
-      { id: "S2", x: 480, y: 330, label: "LOCK 2", pinCount: 3, sequence: [0.40, 0.65, 0.50] },
-      { id: "S3", x: 745, y: 330, label: "LOCK 3", pinCount: 3, sequence: [0.32, 0.68, 0.50] }
+      { id: "N1", x: 185, y: 295, label: "NODE 1", order: 1, pinCount: 2, sequence: [0.50, 0.34] },
+      { id: "N2", x: 375, y: 385, label: "NODE 2", order: 2, pinCount: 2, sequence: [0.38, 0.64] },
+      { id: "N3", x: 585, y: 295, label: "NODE 3", order: 3, pinCount: 2, sequence: [0.65, 0.42] },
+      { id: "N4", x: 775, y: 385, label: "NODE 4", order: 4, pinCount: 3, sequence: [0.32, 0.68, 0.50] }
     ],
     hazardVents: [
-      { x: 345, y: 350, hazardRadius: 42, idleDuration: 2.2, warningDuration: 1.6, eruptDuration: 2.2, offset: 0.0 },
-      { x: 480, y: 255, hazardRadius: 38, idleDuration: 2.4, warningDuration: 1.6, eruptDuration: 2.0, offset: 2.0 },
-      { x: 615, y: 350, hazardRadius: 42, idleDuration: 2.2, warningDuration: 1.6, eruptDuration: 2.2, offset: 3.4 }
+      { x: 280, y: 340, hazardRadius: 38, idleDuration: 2.2, warningDuration: 1.6, eruptDuration: 2.2, offset: 0.0 },
+      { x: 480, y: 340, hazardRadius: 38, idleDuration: 2.4, warningDuration: 1.6, eruptDuration: 2.0, offset: 1.8 },
+      { x: 680, y: 340, hazardRadius: 38, idleDuration: 2.2, warningDuration: 1.6, eruptDuration: 2.2, offset: 3.2 }
     ]
   },
   {
@@ -277,6 +279,7 @@ function loadLevel(levelIndex) {
     sequence: s.sequence ? [...s.sequence] : Array(s.pinCount || 3).fill(0.5),
     plungerAnim: 0,
     coilFlash: 0,
+    wrongFlash: 0,
     pins: createPinLocks(s.pinCount || 3)
   }));
 
@@ -303,9 +306,9 @@ function updateIntroOverlayContent() {
 
   if (level.id === 2) {
     introText.innerHTML =
-      "Activate all <strong>3 corridor pin-locks</strong> using rhythmic pulses. " +
-      "Move with <strong>WASD / Arrow Keys</strong> and wait for glowing <strong>steam vent warnings</strong> to clear.";
-    introHint.textContent = "Erupting steam vents temporarily block safe passage!";
+      "Activate all <strong>4 solenoid nodes</strong> in order (<strong>NODE 1 &rarr; 4</strong>) using rhythmic pulses. " +
+      "Follow the glowing conduits, move with <strong>WASD / Arrows</strong>, and avoid erupting steam vents.";
+    introHint.textContent = "Activating nodes out of sequence spikes pressure!";
     beginLevelBtn.textContent = "Start Level 2";
   } else {
     introText.innerHTML =
@@ -363,7 +366,8 @@ function updateHUD() {
 
   hudScore.textContent = String(gameState.score);
   hudTime.textContent = formatTime(gameState.remainingTime);
-  lockProgressBadge.textContent = `LOCKS ACTIVATED: ${activatedCount} / ${totalLocks}`;
+  const progressNoun = LEVELS[gameState.currentLevelIndex].requireNodeSequence ? "NODES" : "LOCKS";
+  lockProgressBadge.textContent = `${progressNoun} ACTIVATED: ${activatedCount} / ${totalLocks}`;
 }
 
 // ---------------------------------------------------------
@@ -398,21 +402,23 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     return;
   }
 
-  // Move to next unlocked lock, or complete Level 1 when all locks are activated
+  // Move to next unlocked lock/node, or complete level when all are activated
   const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
   if (nextIndex !== -1) {
     gameState.activeSolenoidIndex = nextIndex;
+    showFeedback(`${solenoid.label} Activated!`, "#2dd4bf");
     return;
   }
 
-  // All 3 pin-locks in the current level are activated
+  // All locks/nodes in the current level are activated
   const level = LEVELS[gameState.currentLevelIndex];
+  const itemLabel = level.requireNodeSequence ? "solenoid nodes" : "pin-locks";
   gameState.isRunning = false;
   gameState.levelCompleted = true;
   statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
   completeTitle.textContent = `LEVEL ${level.id} COMPLETED`;
   levelCompleteStats.textContent =
-    `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} pin-locks activated. Final Score: ${gameState.score}.`;
+    `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} ${itemLabel} activated. Final Score: ${gameState.score}.`;
 
   if (level.id === 1) {
     nextLevelBtn.textContent = "Play Level 2";
@@ -441,8 +447,28 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     return;
   }
 
+  const level = LEVELS[gameState.currentLevelIndex];
   const solenoid = gameState.solenoids[targetIndex];
   if (!solenoid) {
+    return;
+  }
+
+  // Enforce strict node activation order when required (Level 2)
+  if (level.requireNodeSequence && targetIndex !== gameState.activeSolenoidIndex) {
+    const requiredNode = gameState.solenoids[gameState.activeSolenoidIndex];
+    solenoid.wrongFlash = 1.0;
+    gameState.pressure = clampPressure(gameState.pressure + 10);
+    gameState.pulseCooldownTimer = 0.45;
+    showFeedback(`Wrong Order — Activate ${requiredNode.label}`, "#f87171");
+    gameState.pulseRings.push({
+      x: solenoid.x,
+      y: solenoid.y,
+      radius: 16,
+      maxRadius: 58,
+      alpha: 0.9,
+      color: "#ef4444"
+    });
+    updateHUD();
     return;
   }
 
@@ -778,7 +804,7 @@ function drawSolenoidMachine(solenoid, index, timeSec) {
 
   // Industrial steel housing
   ctx.fillStyle = "#2b3d47";
-  ctx.strokeStyle = isActive ? "#5eead4" : "#64748b";
+  ctx.strokeStyle = solenoid.wrongFlash > 0.1 ? "#ef4444" : (isActive ? "#5eead4" : "#64748b");
   ctx.lineWidth = 2;
   ctx.fillRect(x - 22, y - 16, 44, 36);
   ctx.strokeRect(x - 22, y - 16, 44, 36);
@@ -997,6 +1023,62 @@ function drawAtmosphericOverlay() {
   ctx.fillText(`SECTOR 0${currentLevel.id}: ${currentLevel.name.toUpperCase()}`, 22, 30);
 }
 
+function drawNodeConnections(timeSec) {
+  if (gameState.solenoids.length < 2) {
+    return;
+  }
+
+  for (let i = 0; i < gameState.solenoids.length - 1; i++) {
+    const from = gameState.solenoids[i];
+    const to = gameState.solenoids[i + 1];
+    const fromDone = from.pins.every((p) => p.locked);
+    const isNextLink = i === gameState.activeSolenoidIndex - 1 || (i === gameState.activeSolenoidIndex && !fromDone);
+
+    // Conduit outer pipe
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y + 8);
+    ctx.lineTo(to.x, to.y + 8);
+    ctx.stroke();
+
+    // Inner energy line (teal if completed, pulsing amber if active link, slate if waiting)
+    if (fromDone) {
+      ctx.strokeStyle = "#2dd4bf";
+      ctx.lineWidth = 3;
+    } else if (isNextLink) {
+      const pulse = 0.45 + 0.35 * Math.sin(timeSec * 4);
+      ctx.strokeStyle = `rgba(245, 158, 11, ${pulse})`;
+      ctx.lineWidth = 2.5;
+    } else {
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 2;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y + 8);
+    ctx.lineTo(to.x, to.y + 8);
+    ctx.stroke();
+
+    // Directional midpoint chevron showing sequence flow
+    const midX = (from.x + to.x) / 2;
+    const midY = (from.y + to.y) / 2 + 8;
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    ctx.save();
+    ctx.translate(midX, midY);
+    ctx.rotate(angle);
+    ctx.fillStyle = fromDone ? "#5eead4" : "#94a3b8";
+    ctx.beginPath();
+    ctx.moveTo(6, 0);
+    ctx.lineTo(-4, -5);
+    ctx.lineTo(-4, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 function drawSteamCorridorArchitecture() {
   if (gameState.currentLevelIndex !== 1) {
     return;
@@ -1105,6 +1187,7 @@ function renderScene() {
 
   drawSteamVents(t);
   drawSteamParticles();
+  drawNodeConnections(t);
   drawHazardVents(t);
 
   for (let i = 0; i < gameState.solenoids.length; i++) {
@@ -1199,6 +1282,9 @@ function update(dt) {
     }
     if (s.coilFlash > 0) {
       s.coilFlash = Math.max(0, s.coilFlash - dt * 2.8);
+    }
+    if (s.wrongFlash > 0) {
+      s.wrongFlash = Math.max(0, s.wrongFlash - dt * 2.5);
     }
     for (const pin of s.pins) {
       if (pin.lockFlash > 0) {
@@ -1328,7 +1414,8 @@ function startCurrentLevel() {
   levelIntroOverlay.classList.add("hidden");
   levelCompleteOverlay.classList.add("hidden");
   gameState.isRunning = true;
-  statusBadge.textContent = `LEVEL ${level.id}: ${level.name.toUpperCase()} — ACTIVATE 3 LOCKS`;
+  const statusVerb = level.requireNodeSequence ? "ACTIVATE NODES IN ORDER" : "ACTIVATE 3 LOCKS";
+  statusBadge.textContent = `LEVEL ${level.id}: ${level.name.toUpperCase()} — ${statusVerb}`;
   updateHUD();
 }
 
