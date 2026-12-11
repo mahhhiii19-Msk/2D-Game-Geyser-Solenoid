@@ -1,5 +1,5 @@
 // =========================================================
-// GEYSER SOLENOID - Phase 1 Foundation
+// GEYSER SOLENOID - Phase 2: Geothermal Environment Design
 // Single-screen 2D Stealth Game (HTML5 Canvas)
 // =========================================================
 
@@ -18,7 +18,7 @@ const hudTime = document.getElementById("hudTime");
 const statusBadge = document.getElementById("statusBadge");
 
 // ---------------------------------------------------------
-// Five-Level Project Structure (Prepared for Phase 2+)
+// Five-Level Project Structure (Prepared for Phase 3+)
 // ---------------------------------------------------------
 const LEVELS = [
   {
@@ -85,6 +85,60 @@ const LEVELS = [
 ];
 
 // ---------------------------------------------------------
+// Environment Layout Data (Static Basin Features)
+// ---------------------------------------------------------
+const MOUNTAIN_LAYERS = [
+  {
+    color: "#0b151b",
+    rimColor: "rgba(245, 158, 11, 0.14)",
+    points: [
+      [0, 195], [85, 120], [175, 162], [290, 92], [415, 158],
+      [530, 84], [655, 148], [775, 102], [885, 154], [960, 124]
+    ]
+  },
+  {
+    color: "#111f27",
+    rimColor: "rgba(45, 212, 191, 0.15)",
+    points: [
+      [0, 214], [115, 154], [225, 192], [350, 134], [470, 186],
+      [605, 140], [720, 188], [840, 145], [960, 196]
+    ]
+  }
+];
+
+const GEOTHERMAL_POOLS = [
+  { cx: 185, cy: 256, rx: 76, ry: 22, phase: 0.0 },
+  { cx: 485, cy: 438, rx: 122, ry: 30, phase: 1.5 },
+  { cx: 795, cy: 254, rx: 84, ry: 23, phase: 2.7 }
+];
+
+const THERMAL_CRACKS = [
+  { phase: 0.2, points: [[60, 440], [125, 420], [170, 442], [235, 426], [278, 452]] },
+  { phase: 1.4, points: [[290, 238], [342, 256], [390, 246], [435, 268]] },
+  { phase: 2.1, points: [[525, 345], [575, 362], [618, 350], [665, 378], [712, 366]] },
+  { phase: 3.0, points: [[745, 445], [805, 422], [858, 438], [912, 412]] },
+  { phase: 0.9, points: [[110, 310], [154, 326], [192, 314]] }
+];
+
+const STEAM_VENTS = [
+  { x: 118, y: 245, scale: 0.9 },
+  { x: 472, y: 226, scale: 1.05 },
+  { x: 848, y: 240, scale: 0.95 },
+  { x: 285, y: 472, scale: 0.85 },
+  { x: 678, y: 468, scale: 0.9 }
+];
+
+const BASIN_ROCKS = [
+  { x: 64, y: 236, w: 42, h: 20 },
+  { x: 258, y: 224, w: 34, h: 16 },
+  { x: 552, y: 228, w: 46, h: 18 },
+  { x: 896, y: 234, w: 44, h: 20 },
+  { x: 82, y: 486, w: 54, h: 22 },
+  { x: 405, y: 492, w: 48, h: 18 },
+  { x: 855, y: 488, w: 52, h: 22 }
+];
+
+// ---------------------------------------------------------
 // Core Game State
 // ---------------------------------------------------------
 const gameState = {
@@ -104,21 +158,25 @@ const gameState = {
   steamParticles: []
 };
 
-// Initialize ambient steam particles for the geyser basin
+function spawnSteamParticle(vent, randomizeHeight = false) {
+  return {
+    vent,
+    x: vent.x + (Math.random() * 14 - 7),
+    y: vent.y - (randomizeHeight ? Math.random() * 110 : 6),
+    radius: (5 + Math.random() * 6) * vent.scale,
+    speedY: 16 + Math.random() * 16,
+    driftPhase: Math.random() * Math.PI * 2,
+    alpha: randomizeHeight ? 0.04 + Math.random() * 0.14 : 0.22
+  };
+}
+
+// Initialize ambient steam particles across all steam vents
 function initSteamParticles() {
   gameState.steamParticles = [];
-  const ventXPositions = [180, 480, 790];
-
-  for (let i = 0; i < 24; i++) {
-    const ventX = ventXPositions[i % ventXPositions.length];
-    gameState.steamParticles.push({
-      x: ventX + (Math.random() * 28 - 14),
-      y: 230 + Math.random() * 140,
-      radius: 4 + Math.random() * 8,
-      speedY: 14 + Math.random() * 18,
-      alpha: 0.08 + Math.random() * 0.16,
-      baseX: ventX
-    });
+  for (const vent of STEAM_VENTS) {
+    for (let i = 0; i < 7; i++) {
+      gameState.steamParticles.push(spawnSteamParticle(vent, true));
+    }
   }
 }
 
@@ -161,88 +219,197 @@ function updateHUD() {
 // ---------------------------------------------------------
 // Canvas Drawing Functions
 // ---------------------------------------------------------
-function drawGeothermalBasinBackground(timeSec) {
+function drawSkyAndMountains(timeSec) {
   const w = canvas.width;
   const h = canvas.height;
 
-  // Sky / cavern atmosphere gradient
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-  skyGrad.addColorStop(0, "#091318");
-  skyGrad.addColorStop(0.42, "#12242c");
-  skyGrad.addColorStop(1, "#182328");
+  // Atmospheric cavern/caldera sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, 230);
+  skyGrad.addColorStop(0, "#071015");
+  skyGrad.addColorStop(0.55, "#0f2028");
+  skyGrad.addColorStop(1, "#1e2729");
   ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, w, h);
+  ctx.fillRect(0, 0, w, 230);
 
-  // Subtle geothermal horizon glow
-  const glowGrad = ctx.createRadialGradient(w * 0.5, h * 0.36, 30, w * 0.5, h * 0.36, 420);
-  glowGrad.addColorStop(0, "rgba(45, 212, 191, 0.14)");
-  glowGrad.addColorStop(0.6, "rgba(245, 158, 11, 0.06)");
-  glowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-  ctx.fillStyle = glowGrad;
-  ctx.fillRect(0, 0, w, h);
+  // Warm geothermal horizon glow + cool upper mist
+  const warmGlow = ctx.createRadialGradient(w * 0.5, 205, 25, w * 0.5, 205, 460);
+  warmGlow.addColorStop(0, `rgba(245, 158, 11, ${0.18 + Math.sin(timeSec * 0.9) * 0.03})`);
+  warmGlow.addColorStop(0.45, "rgba(45, 212, 191, 0.10)");
+  warmGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = warmGlow;
+  ctx.fillRect(0, 0, w, 240);
 
-  // Distant basalt ridges
-  ctx.fillStyle = "#0e1a20";
-  ctx.beginPath();
-  ctx.moveTo(0, 215);
-  ctx.lineTo(130, 150);
-  ctx.lineTo(270, 195);
-  ctx.lineTo(430, 130);
-  ctx.lineTo(590, 185);
-  ctx.lineTo(760, 140);
-  ctx.lineTo(960, 200);
-  ctx.lineTo(960, 260);
-  ctx.lineTo(0, 260);
-  ctx.closePath();
-  ctx.fill();
+  // Distant mountain ranges
+  for (const layer of MOUNTAIN_LAYERS) {
+    ctx.fillStyle = layer.color;
+    ctx.beginPath();
+    ctx.moveTo(layer.points[0][0], layer.points[0][1]);
+    for (let i = 1; i < layer.points.length; i++) {
+      ctx.lineTo(layer.points[i][0], layer.points[i][1]);
+    }
+    ctx.lineTo(w, 235);
+    ctx.lineTo(0, 235);
+    ctx.closePath();
+    ctx.fill();
 
-  // Basin floor plateau
-  const floorGrad = ctx.createLinearGradient(0, 220, 0, h);
-  floorGrad.addColorStop(0, "#1c2b33");
-  floorGrad.addColorStop(1, "#10181d");
+    // Subtle ridge rim lighting
+    ctx.strokeStyle = layer.rimColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(layer.points[0][0], layer.points[0][1]);
+    for (let i = 1; i < layer.points.length; i++) {
+      ctx.lineTo(layer.points[i][0], layer.points[i][1]);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawRockyBasinGround() {
+  const w = canvas.width;
+  const h = canvas.height;
+
+  // Main rocky basalt floor
+  const floorGrad = ctx.createLinearGradient(0, 215, 0, h);
+  floorGrad.addColorStop(0, "#1c2930");
+  floorGrad.addColorStop(0.45, "#172228");
+  floorGrad.addColorStop(1, "#0f171c");
   ctx.fillStyle = floorGrad;
-  ctx.fillRect(0, 220, w, h - 220);
+  ctx.fillRect(0, 215, w, h - 215);
 
-  // Mineral strata lines across the basin floor
-  ctx.strokeStyle = "rgba(45, 212, 191, 0.08)";
+  // Mineral terrace contours
+  ctx.strokeStyle = "rgba(45, 212, 191, 0.07)";
   ctx.lineWidth = 1.5;
-  for (let y = 250; y < h; y += 52) {
+  for (let y = 246; y < h; y += 54) {
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.bezierCurveTo(w * 0.3, y - 10, w * 0.7, y + 12, w, y - 4);
+    ctx.bezierCurveTo(w * 0.28, y - 12, w * 0.72, y + 14, w, y - 4);
     ctx.stroke();
   }
 
-  // Steaming geothermal pools
-  drawGeothermalPool(180, 250, 74, 22, timeSec);
-  drawGeothermalPool(480, 430, 118, 30, timeSec + 1.4);
-  drawGeothermalPool(790, 248, 82, 24, timeSec + 2.6);
+  // Scattered basalt rocks and boulders
+  for (const rock of BASIN_ROCKS) {
+    // Rock shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(rock.x + 2, rock.y + rock.h * 0.45, rock.w * 0.55, rock.h * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Subtle level title watermark in top-left of canvas
-  const currentLevel = LEVELS[gameState.currentLevelIndex];
-  ctx.fillStyle = "rgba(232, 241, 242, 0.55)";
-  ctx.font = "600 13px 'Segoe UI', sans-serif";
-  ctx.fillText(`SECTOR 0${currentLevel.id}: ${currentLevel.name.toUpperCase()}`, 22, 30);
+    // Rock body
+    ctx.fillStyle = "#26363f";
+    ctx.beginPath();
+    ctx.moveTo(rock.x - rock.w * 0.5, rock.y + rock.h * 0.35);
+    ctx.lineTo(rock.x - rock.w * 0.32, rock.y - rock.h * 0.45);
+    ctx.lineTo(rock.x + rock.w * 0.12, rock.y - rock.h * 0.55);
+    ctx.lineTo(rock.x + rock.w * 0.5, rock.y + rock.h * 0.3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Top-left rock highlight
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(rock.x - rock.w * 0.46, rock.y + rock.h * 0.25);
+    ctx.lineTo(rock.x - rock.w * 0.32, rock.y - rock.h * 0.45);
+    ctx.lineTo(rock.x + rock.w * 0.12, rock.y - rock.h * 0.55);
+    ctx.stroke();
+  }
 }
 
-function drawGeothermalPool(cx, cy, rx, ry, phase) {
-  const pulse = 0.85 + Math.sin(phase * 1.8) * 0.15;
+function drawThermalCracks(timeSec) {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
 
-  // Sulfur-mineral outer rim
-  ctx.fillStyle = "rgba(217, 119, 6, 0.25)";
+  for (const crack of THERMAL_CRACKS) {
+    const pulse = 0.65 + 0.35 * Math.sin(timeSec * 2.2 + crack.phase);
+
+    const tracePath = () => {
+      ctx.beginPath();
+      ctx.moveTo(crack.points[0][0], crack.points[0][1]);
+      for (let i = 1; i < crack.points.length; i++) {
+        ctx.lineTo(crack.points[i][0], crack.points[i][1]);
+      }
+    };
+
+    // Outer orange thermal bloom
+    ctx.strokeStyle = `rgba(234, 88, 12, ${0.28 * pulse})`;
+    ctx.lineWidth = 8;
+    tracePath();
+    ctx.stroke();
+
+    // Mid amber glow
+    ctx.strokeStyle = `rgba(245, 158, 11, ${0.65 * pulse})`;
+    ctx.lineWidth = 3.2;
+    tracePath();
+    ctx.stroke();
+
+    // Inner bright yellow magma core
+    ctx.strokeStyle = `rgba(253, 224, 71, ${0.88 * pulse})`;
+    ctx.lineWidth = 1.3;
+    tracePath();
+    ctx.stroke();
+  }
+}
+
+function drawGeothermalPool(pool, timeSec) {
+  const { cx, cy, rx, ry, phase } = pool;
+  const pulse = 0.84 + Math.sin(timeSec * 1.7 + phase) * 0.16;
+
+  // Sulfur-mineral outer crust
+  ctx.fillStyle = "rgba(217, 119, 6, 0.28)";
   ctx.beginPath();
-  ctx.ellipse(cx, cy, rx + 8, ry + 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, rx + 9, ry + 5, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Mineral pool water
   const poolGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
-  poolGrad.addColorStop(0, `rgba(94, 234, 212, ${0.55 * pulse})`);
-  poolGrad.addColorStop(0.65, "rgba(20, 184, 166, 0.35)");
-  poolGrad.addColorStop(1, "rgba(15, 23, 42, 0.7)");
+  poolGrad.addColorStop(0, `rgba(94, 234, 212, ${0.62 * pulse})`);
+  poolGrad.addColorStop(0.65, "rgba(20, 184, 166, 0.38)");
+  poolGrad.addColorStop(1, "rgba(15, 23, 42, 0.78)");
   ctx.fillStyle = poolGrad;
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  // Gentle expanding surface ripple
+  const rippleProgress = ((timeSec * 0.45 + phase) % 1);
+  ctx.strokeStyle = `rgba(153, 246, 228, ${(1 - rippleProgress) * 0.35})`;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(
+    cx,
+    cy,
+    rx * (0.25 + rippleProgress * 0.65),
+    ry * (0.25 + rippleProgress * 0.65),
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.stroke();
+}
+
+function drawSteamVents(timeSec) {
+  for (const vent of STEAM_VENTS) {
+    const s = vent.scale;
+
+    // Vent base mound
+    ctx.fillStyle = "#24333b";
+    ctx.beginPath();
+    ctx.ellipse(vent.x, vent.y + 4 * s, 20 * s, 8 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vent chimney rim
+    ctx.fillStyle = "#334752";
+    ctx.beginPath();
+    ctx.ellipse(vent.x, vent.y, 13 * s, 5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner geothermal glow inside vent opening
+    const ventGlow = 0.55 + 0.35 * Math.sin(timeSec * 3 + vent.x);
+    ctx.fillStyle = `rgba(251, 146, 60, ${ventGlow * 0.55})`;
+    ctx.beginPath();
+    ctx.ellipse(vent.x, vent.y, 7 * s, 2.8 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawSteamParticles() {
@@ -254,56 +421,101 @@ function drawSteamParticles() {
   }
 }
 
-function drawSolenoidPlaceholder(solenoid, timeSec) {
+function drawSolenoidMachine(solenoid, timeSec) {
   const { x, y, label } = solenoid;
   const plungerOffset = Math.sin(timeSec * 3) * 3;
 
-  // Base shadow
-  ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+  // Ground mounting pad
+  ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
   ctx.beginPath();
-  ctx.ellipse(x, y + 26, 30, 10, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 29, 34, 11, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Steel housing
+  ctx.fillStyle = "#1e2c33";
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(x - 28, y + 18, 56, 10);
+  ctx.strokeRect(x - 28, y + 18, 56, 10);
+
+  // Geothermal conduit pipe into the basin floor
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x + 22, y + 10);
+  ctx.lineTo(x + 34, y + 10);
+  ctx.lineTo(x + 34, y + 26);
+  ctx.stroke();
+
+  // Industrial steel housing
   ctx.fillStyle = "#2b3d47";
   ctx.strokeStyle = "#64748b";
   ctx.lineWidth = 2;
-  ctx.fillRect(x - 22, y - 16, 44, 38);
-  ctx.strokeRect(x - 22, y - 16, 44, 38);
+  ctx.fillRect(x - 22, y - 16, 44, 36);
+  ctx.strokeRect(x - 22, y - 16, 44, 36);
 
-  // Copper solenoid coil bands
+  // Copper solenoid coil windings
   ctx.fillStyle = "#d97706";
-  ctx.fillRect(x - 16, y - 8, 32, 7);
-  ctx.fillRect(x - 16, y + 3, 32, 7);
+  ctx.fillRect(x - 16, y - 9, 32, 6);
+  ctx.fillRect(x - 16, y + 1, 32, 6);
+  ctx.fillStyle = "rgba(253, 224, 71, 0.25)";
+  ctx.fillRect(x - 16, y - 9, 32, 2);
+  ctx.fillRect(x - 16, y + 1, 32, 2);
 
-  // Magnetic plunger rod
+  // Magnetic plunger rod & collar
   ctx.fillStyle = "#cbd5e1";
-  ctx.fillRect(x - 5, y - 30 + plungerOffset, 10, 16);
+  ctx.fillRect(x - 5, y - 32 + plungerOffset, 10, 18);
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillRect(x - 8, y - 20, 16, 4);
 
-  // Indicator light
-  ctx.fillStyle = gameState.isRunning ? "#2dd4bf" : "#f59e0b";
+  // Mini analog gauge dial on housing
+  ctx.fillStyle = "#0f172a";
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.arc(x, y + 15, 4, 0, Math.PI * 2);
+  ctx.arc(x - 10, y + 14, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Active status beacon
+  const beaconColor = gameState.isRunning ? "#2dd4bf" : "#f59e0b";
+  ctx.fillStyle = beaconColor;
+  ctx.beginPath();
+  ctx.arc(x + 10, y + 14, 3.8, 0, Math.PI * 2);
   ctx.fill();
 
   // Label
   ctx.fillStyle = "#cbd5e1";
-  ctx.font = "600 11px 'Segoe UI', sans-serif";
+  ctx.font = "700 11px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(label, x, y + 44);
   ctx.textAlign = "left";
 }
 
-function drawPlayerPlaceholder(player) {
+function drawPlayerCharacter(player, timeSec) {
   const { x, y, radius } = player;
+  const ringPulse = 0.55 + Math.sin(timeSec * 3.2) * 0.25;
+
+  // Visible position ring on the ground
+  ctx.strokeStyle = `rgba(45, 212, 191, ${ringPulse})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 16, radius + 7, 9, 0, 0, Math.PI * 2);
+  ctx.stroke();
 
   // Ground shadow
-  ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
   ctx.beginPath();
-  ctx.ellipse(x, y + 18, radius, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 16, radius, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Stealth suit body
+  // Back-mounted pressure stabilizer pack
+  ctx.fillStyle = "#334155";
+  ctx.strokeStyle = "#64748b";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(x - radius - 4, y - 8, 8, 16);
+  ctx.strokeRect(x - radius - 4, y - 8, 8, 16);
+
+  // Stealth operator suit body
   ctx.fillStyle = "#1e293b";
   ctx.strokeStyle = "#2dd4bf";
   ctx.lineWidth = 2.5;
@@ -314,7 +526,7 @@ function drawPlayerPlaceholder(player) {
 
   // Operator visor
   ctx.fillStyle = "#2dd4bf";
-  ctx.fillRect(x + 2, y - 6, 11, 6);
+  ctx.fillRect(x + 2, y - 6, 12, 6);
 
   // Label
   ctx.fillStyle = "#e8f1f2";
@@ -324,33 +536,63 @@ function drawPlayerPlaceholder(player) {
   ctx.textAlign = "left";
 }
 
+function drawAtmosphericOverlay() {
+  const w = canvas.width;
+  const h = canvas.height;
+
+  // Subtle edge vignette for depth
+  const vignette = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.28, w * 0.5, h * 0.5, w * 0.68);
+  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vignette.addColorStop(1, "rgba(4, 9, 12, 0.45)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, w, h);
+
+  // Sector watermark
+  const currentLevel = LEVELS[gameState.currentLevelIndex];
+  ctx.fillStyle = "rgba(232, 241, 242, 0.65)";
+  ctx.font = "700 13px 'Segoe UI', sans-serif";
+  ctx.fillText(`SECTOR 0${currentLevel.id}: ${currentLevel.name.toUpperCase()}`, 22, 30);
+}
+
 function renderScene() {
+  const t = gameState.elapsedAnimationTime;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  drawGeothermalBasinBackground(gameState.elapsedAnimationTime);
+  drawSkyAndMountains(t);
+  drawRockyBasinGround();
+  drawThermalCracks(t);
+
+  for (const pool of GEOTHERMAL_POOLS) {
+    drawGeothermalPool(pool, t);
+  }
+
+  drawSteamVents(t);
   drawSteamParticles();
 
   for (const solenoid of gameState.solenoids) {
-    drawSolenoidPlaceholder(solenoid, gameState.elapsedAnimationTime);
+    drawSolenoidMachine(solenoid, t);
   }
 
-  drawPlayerPlaceholder(gameState.player);
+  drawPlayerCharacter(gameState.player, t);
+  drawAtmosphericOverlay();
 }
 
 // ---------------------------------------------------------
-// Update Loop (Phase 1 Foundation)
+// Update Loop (Phase 2 Environment & Phase 1 Controls)
 // ---------------------------------------------------------
 function update(dt) {
   gameState.elapsedAnimationTime += dt;
 
-  // Animate ambient steam particles
-  for (const p of gameState.steamParticles) {
+  // Animate rising, drifting, expanding steam from vents
+  for (let i = 0; i < gameState.steamParticles.length; i++) {
+    const p = gameState.steamParticles[i];
     p.y -= p.speedY * dt;
-    p.x += Math.sin(gameState.elapsedAnimationTime * 2 + p.y * 0.05) * 6 * dt;
+    p.x += Math.sin(gameState.elapsedAnimationTime * 2 + p.driftPhase) * 9 * dt;
+    p.radius += 2.2 * dt;
+    p.alpha -= 0.045 * dt;
 
-    if (p.y < 90) {
-      p.y = 250 + Math.random() * 40;
-      p.x = p.baseX + (Math.random() * 24 - 12);
+    if (p.alpha <= 0.01 || p.y < 60) {
+      gameState.steamParticles[i] = spawnSteamParticle(p.vent, false);
     }
   }
 
@@ -392,7 +634,7 @@ startBtn.addEventListener("click", () => {
     loadLevel(gameState.currentLevelIndex);
   }
   gameState.isRunning = true;
-  statusBadge.textContent = "ACTIVE — PHASE 1 FOUNDATION";
+  statusBadge.textContent = "ACTIVE — GEOTHERMAL BASIN ONLINE";
   updateHUD();
 });
 
@@ -404,7 +646,7 @@ restartBtn.addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------
-// Initialize Phase 1 Setup
+// Initialize Game
 // ---------------------------------------------------------
 initSteamParticles();
 loadLevel(0);
