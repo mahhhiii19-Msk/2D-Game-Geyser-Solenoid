@@ -51,6 +51,7 @@ const completeTitle = document.getElementById("completeTitle");
 const levelCompleteStats = document.getElementById("levelCompleteStats");
 const nextLevelBtn = document.getElementById("nextLevelBtn");
 const restartLevelBtn = document.getElementById("restartLevelBtn");
+const levelSelectBtn = document.getElementById("levelSelectBtn");
 const levelFailOverlay = document.getElementById("levelFailOverlay");
 const failTitle = document.getElementById("failTitle");
 const failReason = document.getElementById("failReason");
@@ -171,6 +172,32 @@ const LEVELS = [
     isCoreLevel: true,
     hasBoss: true,
     coreCenter: { x: 480, y: 358 },
+    bossStageConfigs: [
+      {
+        stage: 1,
+        name: "SHIELD CALIBRATION",
+        rhythmSpeed: 1.85,
+        hpFloor: 67,
+        nodeOrder: [0, 1, 2, 3],
+        sequences: [[0.50, 0.34], [0.38, 0.64], [0.65, 0.35], [0.34, 0.66]]
+      },
+      {
+        stage: 2,
+        name: "THERMAL OVERDRIVE",
+        rhythmSpeed: 2.25,
+        hpFloor: 34,
+        nodeOrder: [1, 3, 0, 2],
+        sequences: [[0.42, 0.66], [0.32, 0.68], [0.55, 0.30], [0.68, 0.38]]
+      },
+      {
+        stage: 3,
+        name: "CORE MELTDOWN",
+        rhythmSpeed: 2.65,
+        hpFloor: 1,
+        nodeOrder: [3, 2, 1, 0],
+        sequences: [[0.30, 0.70, 0.50], [0.66, 0.34, 0.50], [0.35, 0.65], [0.50, 0.32]]
+      }
+    ],
     lavaPools: [
       { cx: 255, cy: 468, rx: 88, ry: 20, phase: 0.4 },
       { cx: 705, cy: 468, rx: 88, ry: 20, phase: 2.1 }
@@ -287,7 +314,11 @@ const gameState = {
   lastAnnouncedStage: 1,
   bossHealth: 100,
   bossStage: 1,
+  bossStageOrderPos: 0,
   bossHitFlash: 0,
+  bossTransitionTimer: 0,
+  bossTransitionText: "",
+  arenaEmbers: [],
   remainingTime: LEVELS[0].timeLimit,
   lastTimestamp: 0,
   elapsedAnimationTime: 0,
@@ -382,7 +413,10 @@ function loadLevel(levelIndex) {
   gameState.lastAnnouncedStage = 1;
   gameState.bossHealth = 100;
   gameState.bossStage = 1;
+  gameState.bossStageOrderPos = 0;
   gameState.bossHitFlash = 0;
+  gameState.bossTransitionTimer = 0;
+  gameState.bossTransitionText = "";
   gameState.remainingTime = level.timeLimit;
   gameState.rhythmPhase = 0;
   gameState.rhythmSpeed = 1.85;
@@ -424,6 +458,13 @@ function loadLevel(levelIndex) {
   }));
 
   gameState.safeZones = (level.safeZones || []).map((sz) => ({ ...sz }));
+
+  if (level.hasBoss) {
+    initArenaEmbers();
+    setupBossStage(1, false);
+  } else {
+    gameState.arenaEmbers = [];
+  }
 
   updateLevelSwitcherUI();
   updateIntroOverlayContent();
@@ -632,7 +673,9 @@ function updateHUD() {
   if (level.hasBoss) {
     bossHud.classList.remove("hidden");
     const roundedHp = Math.max(0, Math.round(gameState.bossHealth));
-    bossStageBadge.textContent = `STAGE ${gameState.bossStage} / 3`;
+    const stageCfg = level.bossStageConfigs[gameState.bossStage - 1];
+    const stageLabel = stageCfg ? stageCfg.name : "";
+    bossStageBadge.textContent = `STAGE ${gameState.bossStage} / 3: ${stageLabel}`;
     bossHpText.textContent = `${roundedHp}%`;
     bossHpFill.style.width = `${roundedHp}%`;
   } else {
@@ -666,24 +709,59 @@ function showFeedback(text, color) {
   gameState.feedback.timer = 1.15;
 }
 
-function damageBoss(amount) {
+function initArenaEmbers() {
+  gameState.arenaEmbers = [];
+  for (let i = 0; i < 24; i++) {
+    gameState.arenaEmbers.push({
+      x: 90 + Math.random() * 780,
+      y: 230 + Math.random() * 250,
+      vy: 18 + Math.random() * 28,
+      radius: 1.5 + Math.random() * 2.2,
+      alpha: 0.35 + Math.random() * 0.5,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+function setupBossStage(stageNumber, showBanner = true) {
   const level = LEVELS[gameState.currentLevelIndex];
-  if (!level.hasBoss) {
+  if (!level.hasBoss || !level.bossStageConfigs) {
+    return;
+  }
+  const cfg = level.bossStageConfigs[stageNumber - 1];
+  if (!cfg) {
     return;
   }
 
-  gameState.bossHealth = Math.max(0, gameState.bossHealth - amount);
-  gameState.bossHitFlash = 0.45;
+  gameState.bossStage = stageNumber;
+  gameState.rhythmSpeed = cfg.rhythmSpeed;
+  gameState.bossStageOrderPos = 0;
 
-  if (gameState.bossHealth <= 66 && gameState.bossStage === 1) {
-    gameState.bossStage = 2;
-    gameState.rhythmSpeed = 2.25;
-    showFeedback("BOSS STAGE 2 — GUARDIAN OVERDRIVE!", "#fbbf24");
-  } else if (gameState.bossHealth <= 33 && gameState.bossStage === 2) {
-    gameState.bossStage = 3;
-    gameState.rhythmSpeed = 2.60;
-    showFeedback("FINAL STAGE 3 — CORE SURGE!", "#f87171");
+  gameState.solenoids.forEach((s, idx) => {
+    const seq = cfg.sequences[idx] || [0.5, 0.35];
+    s.sequence = [...seq];
+    s.pins = createPinLocks(seq.length);
+  });
+
+  gameState.activeSolenoidIndex = cfg.nodeOrder[0];
+
+  if (showBanner) {
+    gameState.bossTransitionTimer = 1.8;
+    gameState.bossTransitionText = `STAGE ${stageNumber}: ${cfg.name}`;
+    showFeedback(`STAGE ${stageNumber} — ${cfg.name}!`, stageNumber === 3 ? "#f87171" : "#fbbf24");
   }
+}
+
+function damageBoss(amount) {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.hasBoss || !level.bossStageConfigs) {
+    return;
+  }
+
+  const cfg = level.bossStageConfigs[gameState.bossStage - 1];
+  const hpFloor = cfg ? cfg.hpFloor : 0;
+  gameState.bossHealth = Math.max(hpFloor, gameState.bossHealth - amount);
+  gameState.bossHitFlash = 0.45;
 }
 
 function advanceActiveSolenoidIfComplete(solenoid) {
@@ -695,7 +773,7 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     return;
   }
 
-  // Move to next unlocked lock/node, or complete level when all objectives are met
+  // Move to next unlocked lock/node, or advance boss stage / complete level
   if (solenoid.chamberId) {
     adjustChamberPressure(solenoid.chamberId, -14, 1.4);
   }
@@ -704,25 +782,51 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     gameState.stabilization = clampPressure(gameState.stabilization + 10);
   }
   if (level.hasBoss) {
-    damageBoss(8);
+    damageBoss(6);
   }
 
-  const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
-  if (nextIndex !== -1) {
-    gameState.activeSolenoidIndex = nextIndex;
-    const chamberNote = solenoid.chamberId ? ` — Chamber ${solenoid.chamberId} Stabilized` : "";
-    showFeedback(`${solenoid.label} Activated!${chamberNote}`, "#2dd4bf");
-    return;
-  }
+  // Boss Stage-Specific Sequence Progression
+  if (level.hasBoss && level.bossStageConfigs) {
+    const cfg = level.bossStageConfigs[gameState.bossStage - 1];
+    const nextOrderIdx = cfg.nodeOrder.find((nodeIdx) =>
+      gameState.solenoids[nodeIdx].pins.some((p) => !p.locked)
+    );
 
-  if (level.hasEruptionControl && gameState.stabilization < 100) {
-    gameState.activeSolenoidIndex = gameState.solenoids.length - 1;
-    showFeedback("Nodes Active — Pulse NODE 4 to Finish Stabilization!", "#fbbf24");
-    return;
-  }
+    if (nextOrderIdx !== undefined) {
+      gameState.activeSolenoidIndex = nextOrderIdx;
+      gameState.bossStageOrderPos = cfg.nodeOrder.indexOf(nextOrderIdx);
+      showFeedback(`${solenoid.label} Activated! — Chamber ${solenoid.chamberId} Stabilized`, "#2dd4bf");
+      return;
+    }
 
-  if (level.hasBoss) {
+    // All 4 nodes in the current boss stage are completed
+    if (gameState.bossStage < 3) {
+      gameState.bossHealth = gameState.bossStage === 1 ? 66 : 33;
+      gameState.stabilization = clampPressure(gameState.stabilization + 25);
+      for (const c of gameState.pressureChambers) {
+        adjustChamberPressure(c.id, -12, 1.2);
+      }
+      setupBossStage(gameState.bossStage + 1, true);
+      return;
+    }
+
+    // Stage 3 completed -> Final Victory!
     gameState.bossHealth = 0;
+    gameState.stabilization = 100;
+  } else {
+    const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
+    if (nextIndex !== -1) {
+      gameState.activeSolenoidIndex = nextIndex;
+      const chamberNote = solenoid.chamberId ? ` — Chamber ${solenoid.chamberId} Stabilized` : "";
+      showFeedback(`${solenoid.label} Activated!${chamberNote}`, "#2dd4bf");
+      return;
+    }
+
+    if (level.hasEruptionControl && gameState.stabilization < 100) {
+      gameState.activeSolenoidIndex = gameState.solenoids.length - 1;
+      showFeedback("Nodes Active — Pulse NODE 4 to Finish Stabilization!", "#fbbf24");
+      return;
+    }
   }
 
   // All locks/nodes (and stabilization / boss if Level 4/5) are complete
@@ -734,13 +838,15 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     statusBadge.textContent = "VICTORY — GUARDIAN DEFEATED";
     completeTitle.textContent = "VICTORY! GUARDIAN DEFEATED";
     levelCompleteStats.textContent =
-      `You defeated the Geothermal Core Guardian and stabilized all 5 sectors! Final Score: ${gameState.score}.`;
+      `3 / 3 Boss Stages Cleared & Core 100% Stabilized! Final Score: ${gameState.score}.`;
+    levelSelectBtn.classList.remove("hidden");
   } else {
     statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
     completeTitle.textContent = `LEVEL ${level.id} COMPLETED`;
     const stabNote = level.hasEruptionControl ? " Caldera 100% stabilized." : "";
     levelCompleteStats.textContent =
       `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} ${itemLabel} activated.${stabNote} Final Score: ${gameState.score}.`;
+    levelSelectBtn.classList.add("hidden");
   }
 
   if (level.id === 1) {
@@ -1546,6 +1652,61 @@ function drawNetworkProgressBar() {
   ctx.textAlign = "left";
 }
 
+function drawBossArena(timeSec) {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.hasBoss || !level.coreCenter) {
+    return;
+  }
+
+  const { x: cx, y: cy } = level.coreCenter;
+
+  // Boss arena containment ring on the floor
+  const stageColor = gameState.bossStage === 3 ? "239, 68, 68" : (gameState.bossStage === 2 ? "249, 115, 22" : "45, 212, 191");
+  ctx.strokeStyle = `rgba(${stageColor}, 0.28)`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 12, 210, 86, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Radial magma floor conduits from Energy Core to each node
+  for (const s of gameState.solenoids) {
+    ctx.strokeStyle = `rgba(${stageColor}, 0.16)`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 8);
+    ctx.lineTo(s.x, s.y + 12);
+    ctx.stroke();
+  }
+
+  // Animated floating arena embers
+  for (const ember of gameState.arenaEmbers) {
+    ctx.fillStyle = `rgba(251, 146, 60, ${ember.alpha})`;
+    ctx.beginPath();
+    ctx.arc(ember.x, ember.y, ember.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawBossStageTransition() {
+  if (gameState.bossTransitionTimer <= 0 || !gameState.bossTransitionText) {
+    return;
+  }
+  const alpha = Math.min(1, gameState.bossTransitionTimer * 1.2);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "rgba(15, 10, 14, 0.82)";
+  ctx.fillRect(canvas.width / 2 - 210, 62, 420, 38);
+  ctx.strokeStyle = gameState.bossStage === 3 ? "#ef4444" : "#f59e0b";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(canvas.width / 2 - 210, 62, 420, 38);
+
+  ctx.fillStyle = "#fde047";
+  ctx.font = "800 14px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(gameState.bossTransitionText, canvas.width / 2, 86);
+  ctx.restore();
+}
+
 function drawGeothermalCoreEnvironment(timeSec) {
   const level = LEVELS[gameState.currentLevelIndex];
   if (!level.isCoreLevel) {
@@ -1632,15 +1793,26 @@ function drawCoreGuardian(timeSec) {
   const isDefeated = gameState.bossHealth <= 0;
   const stageColor = gameState.bossStage === 3 ? "#ef4444" : (gameState.bossStage === 2 ? "#f97316" : "#f59e0b");
 
-  // Guardian aura
+  // Guardian aura (unique per stage)
   if (!isDefeated) {
-    const auraAlpha = 0.22 + 0.14 * Math.sin(timeSec * (3 + gameState.bossStage * 2));
+    const auraAlpha = 0.24 + 0.16 * Math.sin(timeSec * (3 + gameState.bossStage * 2));
     ctx.strokeStyle = gameState.bossHitFlash > 0 ? "#5eead4" : stageColor;
     ctx.globalAlpha = auraAlpha;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = gameState.bossStage === 3 ? 4 : 3;
     ctx.beginPath();
     ctx.arc(gx, gy, 34, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Stage 2 & 3 secondary rotating shield arc
+    if (gameState.bossStage >= 2) {
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(-timeSec * (gameState.bossStage === 3 ? 2.4 : 1.4));
+      ctx.beginPath();
+      ctx.arc(0, 0, 42, 0, Math.PI * 1.1);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -2018,6 +2190,7 @@ function renderScene() {
   drawRockyBasinGround();
   drawSteamCorridorArchitecture();
   drawGeothermalCoreEnvironment(t);
+  drawBossArena(t);
   drawPressureChambers(t);
   drawSafeZones(t);
   drawEruptionZones(t);
@@ -2042,6 +2215,7 @@ function renderScene() {
   drawPlayerCharacter(gameState.player, t);
   drawAtmosphericOverlay();
   drawNetworkProgressBar();
+  drawBossStageTransition();
   drawRhythmicTimingBar();
   drawFeedbackMessage();
 }
@@ -2378,6 +2552,19 @@ function update(dt) {
   if (gameState.bossHitFlash > 0) {
     gameState.bossHitFlash = Math.max(0, gameState.bossHitFlash - dt);
   }
+  if (gameState.bossTransitionTimer > 0) {
+    gameState.bossTransitionTimer = Math.max(0, gameState.bossTransitionTimer - dt);
+  }
+
+  // Animate boss arena embers
+  for (const ember of gameState.arenaEmbers) {
+    ember.y -= ember.vy * dt;
+    ember.x += Math.sin(gameState.elapsedAnimationTime * 2.5 + ember.phase) * 12 * dt;
+    if (ember.y < 210) {
+      ember.y = 480;
+      ember.x = 90 + Math.random() * 780;
+    }
+  }
 
   // Active gameplay ticks
   if (gameState.isRunning) {
@@ -2524,6 +2711,13 @@ retryLevelBtn.addEventListener("click", () => {
   gameState.score = 0;
   switchToLevel(gameState.currentLevelIndex, true);
   retryLevelBtn.blur();
+});
+
+levelSelectBtn.addEventListener("click", () => {
+  levelCompleteOverlay.classList.add("hidden");
+  gameState.isRunning = false;
+  statusBadge.textContent = "SELECT A LEVEL (LVL 1–5)";
+  levelSelectBtn.blur();
 });
 
 nextLevelBtn.addEventListener("click", () => {
