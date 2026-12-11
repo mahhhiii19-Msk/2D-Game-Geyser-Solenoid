@@ -412,6 +412,14 @@ body {
   border-top-color: var(--accent-amber);
 }
 
+.overlay-card-fail {
+  border-top-color: var(--danger-red);
+}
+
+.overlay-kicker-fail {
+  color: #fca5a5;
+}
+
 .overlay-kicker {
   font-size: 0.72rem;
   font-weight: 700;
