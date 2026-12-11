@@ -17,6 +17,10 @@ const pressureFill = document.getElementById("pressureFill");
 const pressureTrack = document.querySelector(".pressure-track");
 const hudScore = document.getElementById("hudScore");
 const hudTime = document.getElementById("hudTime");
+const emergencyHud = document.getElementById("emergencyHud");
+const emergencyEruptionStatus = document.getElementById("emergencyEruptionStatus");
+const emergencyCountdown = document.getElementById("emergencyCountdown");
+const emergencyPlayerSafety = document.getElementById("emergencyPlayerSafety");
 const canvasStage = document.getElementById("canvasStage");
 const pressureWarningBanner = document.getElementById("pressureWarningBanner");
 const statusBadge = document.getElementById("statusBadge");
@@ -131,6 +135,12 @@ const LEVELS = [
       { label: "FISSURE 2", x: 445, y: 278, w: 80, h: 140, safeDuration: 3.2, warningDuration: 2.0, eruptDuration: 2.2, offset: 2.2 },
       { label: "FISSURE 3", x: 645, y: 278, w: 92, h: 140, safeDuration: 2.8, warningDuration: 2.0, eruptDuration: 2.2, offset: 4.1 }
     ],
+    safeZones: [
+      { label: "SAFE ZONE 1", x: 92, y: 278, w: 118, h: 140 },
+      { label: "SAFE ZONE 2", x: 328, y: 268, w: 108, h: 148 },
+      { label: "SAFE ZONE 3", x: 528, y: 268, w: 108, h: 152 },
+      { label: "SAFE ZONE 4", x: 748, y: 278, w: 124, h: 140 }
+    ],
     hazardVents: [
       { x: 365, y: 400, hazardRadius: 32, idleDuration: 2.4, warningDuration: 1.8, eruptDuration: 1.8, offset: 0.6 },
       { x: 605, y: 275, hazardRadius: 32, idleDuration: 2.4, warningDuration: 1.8, eruptDuration: 1.8, offset: 3.0 }
@@ -242,6 +252,7 @@ const gameState = {
   solenoids: [],
   pressureChambers: [],
   eruptionZones: [],
+  safeZones: [],
   hazardVents: [],
   steamParticles: [],
   pulseRings: [],
@@ -353,6 +364,8 @@ function loadLevel(levelIndex) {
     timeUntilSafe: 0
   }));
 
+  gameState.safeZones = (level.safeZones || []).map((sz) => ({ ...sz }));
+
   updateLevelSwitcherUI();
   updateIntroOverlayContent();
   updateHUD();
@@ -411,6 +424,60 @@ function getActivatedLockCount() {
   return gameState.solenoids.filter((s) => s.pins.every((p) => p.locked)).length;
 }
 
+function isPlayerInSafeZone() {
+  if (gameState.safeZones.length === 0) {
+    return true;
+  }
+  const px = gameState.player.x;
+  const py = gameState.player.y;
+  return gameState.safeZones.some(
+    (sz) => px >= sz.x && px <= sz.x + sz.w && py >= sz.y && py <= sz.y + sz.h
+  );
+}
+
+function getEmergencyStatus() {
+  const zones = gameState.eruptionZones;
+  if (zones.length === 0) {
+    return null;
+  }
+
+  const eruptingZones = zones.filter((z) => z.state === "erupting");
+  const warningZones = zones.filter((z) => z.state === "warning");
+
+  let eruptionText = "CLEAR";
+  let severity = "safe";
+  let countdown = 0;
+
+  if (eruptingZones.length > 0) {
+    eruptionText = "ERUPTION ACTIVE";
+    severity = "critical";
+    countdown = Math.min(...eruptingZones.map((z) => z.timeUntilSafe));
+  } else if (warningZones.length > 0) {
+    eruptionText = "WARNING — SEEK SAFE ZONE";
+    severity = "warning";
+    countdown = Math.min(...warningZones.map((z) => z.timeUntilErupt));
+  } else {
+    eruptionText = "CLEAR";
+    severity = "safe";
+    countdown = Math.min(...zones.map((z) => z.timeUntilErupt));
+  }
+
+  const inSafe = isPlayerInSafeZone();
+  let safetyText = "IN SAFE ZONE";
+  let safetyClass = "status-safe";
+  if (!inSafe) {
+    if (severity === "critical") {
+      safetyText = "UNSAFE AREA";
+      safetyClass = "status-danger";
+    } else {
+      safetyText = "TRANSIT CORRIDOR";
+      safetyClass = "status-warning";
+    }
+  }
+
+  return { eruptionText, severity, countdown, safetyText, safetyClass };
+}
+
 function updateHUD() {
   const levelNumber = gameState.currentLevelIndex + 1;
   const clampedPressure = clampPressure(gameState.displayPressure);
@@ -450,6 +517,20 @@ function updateHUD() {
   } else {
     const progressNoun = level.requireNodeSequence ? "NODES" : "LOCKS";
     lockProgressBadge.textContent = `${progressNoun} ACTIVATED: ${activatedCount} / ${totalLocks}`;
+  }
+
+  // Update Emergency Status HUD (Level 4)
+  const emergency = getEmergencyStatus();
+  if (emergency) {
+    emergencyHud.className = `emergency-hud state-${emergency.severity}`;
+    emergencyEruptionStatus.textContent = emergency.eruptionText;
+    emergencyEruptionStatus.className =
+      `emergency-value ${emergency.severity === "critical" ? "status-danger" : (emergency.severity === "warning" ? "status-warning" : "status-safe")}`;
+    emergencyCountdown.textContent = `${emergency.countdown.toFixed(1)}s`;
+    emergencyPlayerSafety.textContent = emergency.safetyText;
+    emergencyPlayerSafety.className = `emergency-value ${emergency.safetyClass}`;
+  } else {
+    emergencyHud.className = "emergency-hud hidden";
   }
 }
 
@@ -553,6 +634,13 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
   const level = LEVELS[gameState.currentLevelIndex];
   const solenoid = gameState.solenoids[targetIndex];
   if (!solenoid) {
+    return;
+  }
+
+  // In Level 4, require safe conditions (inside a Safe Zone or no active eruption) to solve locks
+  const emergency = getEmergencyStatus();
+  if (emergency && emergency.severity === "critical" && !isPlayerInSafeZone()) {
+    showFeedback("Seek Safe Zone Before Pulsing!", "#fbbf24");
     return;
   }
 
@@ -1277,6 +1365,33 @@ function drawNetworkProgressBar() {
   ctx.textAlign = "left";
 }
 
+function drawSafeZones(timeSec) {
+  if (gameState.safeZones.length === 0) {
+    return;
+  }
+
+  const pulse = 0.55 + 0.25 * Math.sin(timeSec * 3);
+  for (const sz of gameState.safeZones) {
+    // Shelter floor pad
+    ctx.fillStyle = "rgba(16, 185, 129, 0.08)";
+    ctx.fillRect(sz.x, sz.y, sz.w, sz.h);
+
+    ctx.strokeStyle = `rgba(45, 212, 191, ${pulse})`;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(sz.x, sz.y, sz.w, sz.h);
+    ctx.setLineDash([]);
+
+    // Safe Zone badge
+    ctx.fillStyle = "rgba(6, 78, 59, 0.85)";
+    ctx.fillRect(sz.x + 6, sz.y + sz.h - 20, 74, 15);
+    ctx.fillStyle = "#6ee7b7";
+    ctx.font = "800 9px 'Segoe UI', sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(sz.label, sz.x + 11, sz.y + sz.h - 9);
+  }
+}
+
 function drawEruptionZones(timeSec) {
   if (gameState.eruptionZones.length === 0) {
     return;
@@ -1589,6 +1704,7 @@ function renderScene() {
   drawRockyBasinGround();
   drawSteamCorridorArchitecture();
   drawPressureChambers(t);
+  drawSafeZones(t);
   drawEruptionZones(t);
   drawThermalCracks(t);
 

@@ -273,6 +273,56 @@ body {
   box-shadow: 0 0 8px var(--danger-red);
 }
 
+/* Phase 14: Emergency Status HUD */
+.emergency-hud {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, rgba(20, 32, 39, 0.96) 0%, rgba(13, 21, 26, 0.98) 100%);
+  border: 1px solid var(--border-mineral);
+  border-left: 3px solid var(--accent-teal);
+  border-radius: 10px;
+}
+
+.emergency-hud.hidden {
+  display: none;
+}
+
+.emergency-hud.state-warning {
+  border-left-color: var(--accent-amber);
+}
+
+.emergency-hud.state-critical {
+  border-left-color: var(--danger-red);
+}
+
+.emergency-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.emergency-value {
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.emergency-value.status-safe {
+  color: var(--accent-teal);
+}
+
+.emergency-value.status-warning {
+  color: #fbbf24;
+}
+
+.emergency-value.status-danger {
+  color: #fca5a5;
+}
+
 /* Central Canvas Stage */
 .canvas-stage {
   position: relative;

@@ -57,6 +57,22 @@
       </div>
     </section>
 
+    <!-- Phase 14: Emergency Status HUD (Active in Level 4) -->
+    <section id="emergencyHud" class="emergency-hud hidden" aria-label="Emergency Safety Status">
+      <div class="emergency-item">
+        <span class="hud-label">Eruption Status</span>
+        <span id="emergencyEruptionStatus" class="emergency-value status-safe">CLEAR</span>
+      </div>
+      <div class="emergency-item">
+        <span class="hud-label">Eruption Countdown</span>
+        <span id="emergencyCountdown" class="emergency-value">3.0s</span>
+      </div>
+      <div class="emergency-item">
+        <span class="hud-label">Player Safety</span>
+        <span id="emergencyPlayerSafety" class="emergency-value status-safe">IN SAFE ZONE</span>
+      </div>
+    </section>
+
     <main id="canvasStage" class="canvas-stage">
       <canvas id="gameCanvas" width="960" height="540" aria-label="Geyser Solenoid Game Area"></canvas>
       <div id="pressureWarningBanner" class="pressure-warning-banner hidden">HIGH PRESSURE WARNING</div>
