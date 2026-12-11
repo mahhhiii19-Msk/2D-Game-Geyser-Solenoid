@@ -38,9 +38,9 @@ const LEVELS = [
     initialPressure: 32,
     redline: 80,
     solenoids: [
-      { id: "S1", x: 260, y: 330, label: "LOCK 1", pinCount: 1 },
-      { id: "S2", x: 480, y: 270, label: "LOCK 2", pinCount: 1 },
-      { id: "S3", x: 700, y: 330, label: "LOCK 3", pinCount: 1 }
+      { id: "S1", x: 260, y: 330, label: "LOCK 1", pinCount: 2, sequence: [0.50, 0.32] },
+      { id: "S2", x: 480, y: 270, label: "LOCK 2", pinCount: 3, sequence: [0.50, 0.68, 0.34] },
+      { id: "S3", x: 700, y: 330, label: "LOCK 3", pinCount: 3, sequence: [0.34, 0.66, 0.50] }
     ]
   },
   {
@@ -172,6 +172,7 @@ const gameState = {
   elapsedAnimationTime: 0,
   rhythmPhase: 0,
   rhythmSpeed: 1.85,
+  missFlashTimer: 0,
   player: {
     x: 140,
     y: 360,
@@ -248,6 +249,7 @@ function loadLevel(levelIndex) {
   gameState.pulseCooldownTimer = 0;
   gameState.remainingTime = level.timeLimit;
   gameState.rhythmPhase = 0;
+  gameState.missFlashTimer = 0;
   gameState.player.x = 140;
   gameState.player.y = 360;
   gameState.pulseRings = [];
@@ -256,6 +258,7 @@ function loadLevel(levelIndex) {
 
   gameState.solenoids = level.solenoids.map((s) => ({
     ...s,
+    sequence: s.sequence ? [...s.sequence] : Array(s.pinCount || 3).fill(0.5),
     plungerAnim: 0,
     coilFlash: 0,
     pins: createPinLocks(s.pinCount || 3)
@@ -361,6 +364,17 @@ function advanceActiveSolenoidIfComplete(solenoid) {
   levelCompleteOverlay.classList.remove("hidden");
 }
 
+function getCurrentSequenceStep(solenoid) {
+  if (!solenoid) {
+    return { stepIndex: 0, totalSteps: 1, targetCenter: 0.5 };
+  }
+  const nextPinIndex = solenoid.pins.findIndex((p) => !p.locked);
+  const stepIndex = nextPinIndex === -1 ? solenoid.pins.length - 1 : nextPinIndex;
+  const totalSteps = solenoid.pins.length;
+  const targetCenter = solenoid.sequence[stepIndex] ?? 0.5;
+  return { stepIndex, totalSteps, targetCenter };
+}
+
 function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
   if (!gameState.isRunning || gameState.remainingTime <= 0) {
     return;
@@ -378,30 +392,32 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
   solenoid.coilFlash = 1.0;
   gameState.pulseCooldownTimer = 0.55;
 
-  // Evaluate rhythmic timing (cursor oscillates 0..1, center target is 0.5)
+  // Evaluate rhythmic timing against the active sequence step's target window
+  const { targetCenter } = getCurrentSequenceStep(solenoid);
   const cursorPos = 0.5 + 0.5 * Math.sin(gameState.rhythmPhase);
-  const distanceFromCenter = Math.abs(cursorPos - 0.5);
+  const distanceFromTarget = Math.abs(cursorPos - targetCenter);
 
   let pulseColor = "#ef4444";
 
-  if (distanceFromCenter <= 0.08) {
+  if (distanceFromTarget <= 0.075) {
     // Perfect Pulse
     pulseColor = "#2dd4bf";
-    gameState.score += 100;
-    gameState.pressure = clampPressure(gameState.pressure + 6);
+    gameState.score += 150;
+    gameState.pressure = clampPressure(gameState.pressure + 4);
     showFeedback("Perfect Pulse", "#2dd4bf");
     activateNextPinLock(solenoid, pulseColor);
-  } else if (distanceFromCenter <= 0.20) {
+  } else if (distanceFromTarget <= 0.18) {
     // Good Timing
     pulseColor = "#f59e0b";
-    gameState.score += 50;
-    gameState.pressure = clampPressure(gameState.pressure + 11);
+    gameState.score += 75;
+    gameState.pressure = clampPressure(gameState.pressure + 9);
     showFeedback("Good Timing", "#fbbf24");
     activateNextPinLock(solenoid, pulseColor);
   } else {
     // Missed Pulse
     pulseColor = "#ef4444";
-    gameState.pressure = clampPressure(gameState.pressure + 18);
+    gameState.pressure = clampPressure(gameState.pressure + 20);
+    gameState.missFlashTimer = 0.45;
     showFeedback("Missed Pulse", "#f87171");
   }
 
@@ -809,41 +825,67 @@ function drawPlayerCharacter(player, timeSec) {
 }
 
 function drawRhythmicTimingBar() {
-  const barWidth = 320;
+  const barWidth = 340;
   const barHeight = 16;
   const barX = (canvas.width - barWidth) / 2;
-  const barY = canvas.height - 52;
+  const barY = canvas.height - 50;
 
-  // Backing panel
-  ctx.fillStyle = "rgba(11, 17, 20, 0.86)";
-  ctx.strokeStyle = "#2a404b";
-  ctx.lineWidth = 1.5;
-  ctx.fillRect(barX - 14, barY - 24, barWidth + 28, 56);
-  ctx.strokeRect(barX - 14, barY - 24, barWidth + 28, 56);
+  const activeSolenoid = gameState.solenoids[gameState.activeSolenoidIndex];
+  const { stepIndex, totalSteps, targetCenter } = getCurrentSequenceStep(activeSolenoid);
 
-  // Control hint label
-  ctx.fillStyle = "#94a3b8";
+  // Backing panel (flashes red briefly on Missed Pulse)
+  ctx.fillStyle = "rgba(11, 17, 20, 0.88)";
+  ctx.strokeStyle = gameState.missFlashTimer > 0 ? "#ef4444" : "#2a404b";
+  ctx.lineWidth = gameState.missFlashTimer > 0 ? 2.2 : 1.5;
+  ctx.fillRect(barX - 16, barY - 34, barWidth + 32, 66);
+  ctx.strokeRect(barX - 16, barY - 34, barWidth + 32, 66);
+
+  // Sequence header & beat dots
+  const lockLabel = activeSolenoid ? activeSolenoid.label : "LOCK";
+  ctx.fillStyle = "#cbd5e1";
   ctx.font = "700 10px 'Segoe UI', sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("RHYTHMIC PULSE TIMING — PRESS [SPACE] OR CLICK", canvas.width / 2, barY - 8);
+  ctx.textAlign = "left";
+  ctx.fillText(`${lockLabel} SEQUENCE (${stepIndex + 1}/${totalSteps}) — SPACE OR CLICK`, barX, barY - 16);
+
+  // Draw sequence beat indicators on the right side of the header
+  if (activeSolenoid) {
+    const dotSpacing = 14;
+    const dotsStartX = barX + barWidth - (totalSteps - 1) * dotSpacing;
+    for (let i = 0; i < totalSteps; i++) {
+      const dx = dotsStartX + i * dotSpacing;
+      const dy = barY - 20;
+      const isDone = activeSolenoid.pins[i].locked;
+      const isCurrent = i === stepIndex && !isDone;
+
+      ctx.beginPath();
+      ctx.arc(dx, dy, isCurrent ? 5 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = isDone ? "#2dd4bf" : (isCurrent ? "#fde047" : "#334155");
+      ctx.fill();
+    }
+  }
 
   // Track
   ctx.fillStyle = "#0b1317";
   ctx.fillRect(barX, barY, barWidth, barHeight);
 
-  // Good Timing zone (middle 40%)
-  const goodWidth = barWidth * 0.40;
-  ctx.fillStyle = "rgba(245, 158, 11, 0.35)";
-  ctx.fillRect(barX + (barWidth - goodWidth) / 2, barY, goodWidth, barHeight);
+  // Dynamic Good Timing window centered at targetCenter
+  const goodWidth = barWidth * 0.36;
+  const goodX = Math.max(barX, barX + targetCenter * barWidth - goodWidth / 2);
+  const clampedGoodW = Math.min(goodWidth, barX + barWidth - goodX);
+  ctx.fillStyle = "rgba(245, 158, 11, 0.38)";
+  ctx.fillRect(goodX, barY, clampedGoodW, barHeight);
 
-  // Perfect Pulse zone (middle 16%)
-  const perfectWidth = barWidth * 0.16;
-  ctx.fillStyle = "rgba(45, 212, 191, 0.55)";
-  ctx.fillRect(barX + (barWidth - perfectWidth) / 2, barY, perfectWidth, barHeight);
+  // Dynamic Perfect Pulse window centered at targetCenter
+  const perfectWidth = barWidth * 0.15;
+  const perfectX = Math.max(barX, barX + targetCenter * barWidth - perfectWidth / 2);
+  const clampedPerfectW = Math.min(perfectWidth, barX + barWidth - perfectX);
+  ctx.fillStyle = "rgba(45, 212, 191, 0.62)";
+  ctx.fillRect(perfectX, barY, clampedPerfectW, barHeight);
 
-  // Center target line
+  // Target center line
+  const targetLineX = barX + targetCenter * barWidth;
   ctx.fillStyle = "#e8f1f2";
-  ctx.fillRect(canvas.width / 2 - 1, barY - 2, 2, barHeight + 4);
+  ctx.fillRect(targetLineX - 1, barY - 2, 2, barHeight + 4);
 
   // Moving timing cursor
   const cursorNorm = 0.5 + 0.5 * Math.sin(gameState.rhythmPhase);
@@ -976,9 +1018,12 @@ function update(dt) {
     }
   }
 
-  // Update feedback timer
+  // Update feedback timer & miss flash timer
   if (gameState.feedback.timer > 0) {
     gameState.feedback.timer = Math.max(0, gameState.feedback.timer - dt);
+  }
+  if (gameState.missFlashTimer > 0) {
+    gameState.missFlashTimer = Math.max(0, gameState.missFlashTimer - dt);
   }
 
   // Active gameplay ticks
