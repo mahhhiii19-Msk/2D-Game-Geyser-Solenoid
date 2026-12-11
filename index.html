@@ -73,6 +73,37 @@
       </div>
     </section>
 
+    <!-- Phase 15: Advanced Eruption Control Panel (Active in Level 4) -->
+    <section id="eruptionControlPanel" class="control-panel hidden" aria-label="Eruption Control Panel">
+      <div class="control-panel-group">
+        <span id="controlLed" class="control-led"></span>
+        <div>
+          <span class="hud-label">Eruption Stage &amp; Stability</span>
+          <div id="controlStageText" class="control-value">STAGE 1: TREMOR &bull; STABLE</div>
+        </div>
+      </div>
+
+      <div class="control-panel-group control-stabilization">
+        <div class="gauge-header">
+          <span class="hud-label">Stabilization Progress</span>
+          <span id="controlStabText" class="control-value">0%</span>
+        </div>
+        <div class="stab-track">
+          <div id="controlStabFill" class="stab-fill"></div>
+        </div>
+      </div>
+
+      <div class="control-panel-group control-objectives">
+        <span class="hud-label">Control Objectives</span>
+        <div id="controlNodePills" class="node-pills">
+          <span class="node-pill">N1</span>
+          <span class="node-pill">N2</span>
+          <span class="node-pill">N3</span>
+          <span class="node-pill">N4</span>
+        </div>
+      </div>
+    </section>
+
     <main id="canvasStage" class="canvas-stage">
       <canvas id="gameCanvas" width="960" height="540" aria-label="Geyser Solenoid Game Area"></canvas>
       <div id="pressureWarningBanner" class="pressure-warning-banner hidden">HIGH PRESSURE WARNING</div>

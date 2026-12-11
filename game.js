@@ -21,6 +21,12 @@ const emergencyHud = document.getElementById("emergencyHud");
 const emergencyEruptionStatus = document.getElementById("emergencyEruptionStatus");
 const emergencyCountdown = document.getElementById("emergencyCountdown");
 const emergencyPlayerSafety = document.getElementById("emergencyPlayerSafety");
+const eruptionControlPanel = document.getElementById("eruptionControlPanel");
+const controlLed = document.getElementById("controlLed");
+const controlStageText = document.getElementById("controlStageText");
+const controlStabText = document.getElementById("controlStabText");
+const controlStabFill = document.getElementById("controlStabFill");
+const controlNodePills = document.getElementById("controlNodePills");
 const canvasStage = document.getElementById("canvasStage");
 const pressureWarningBanner = document.getElementById("pressureWarningBanner");
 const statusBadge = document.getElementById("statusBadge");
@@ -88,6 +94,7 @@ const LEVELS = [
     redline: 80,
     requireNodeSequence: true,
     isNetworkLevel: true,
+    hasEruptionControl: true,
     solenoids: [
       { id: "N1", x: 180, y: 325, label: "NODE 1", chamberId: "A", order: 1, pinCount: 2, sequence: [0.50, 0.34] },
       { id: "N2", x: 415, y: 295, label: "NODE 2", chamberId: "B", order: 2, pinCount: 2, sequence: [0.36, 0.66] },
@@ -116,6 +123,7 @@ const LEVELS = [
     redline: 80,
     requireNodeSequence: true,
     isNetworkLevel: true,
+    hasEruptionControl: true,
     solenoids: [
       { id: "N1", x: 150, y: 340, label: "NODE 1", chamberId: "A", order: 1, pinCount: 2, sequence: [0.50, 0.34] },
       { id: "N2", x: 385, y: 295, label: "NODE 2", chamberId: "A", order: 2, pinCount: 3, sequence: [0.36, 0.66, 0.50] },
@@ -236,6 +244,9 @@ const gameState = {
   pulseCooldownTimer: 0,
   hazardCooldownTimer: 0,
   playerHazardFlash: 0,
+  stabilization: 0,
+  eruptionStage: 1,
+  lastAnnouncedStage: 1,
   remainingTime: LEVELS[0].timeLimit,
   lastTimestamp: 0,
   elapsedAnimationTime: 0,
@@ -325,6 +336,9 @@ function loadLevel(levelIndex) {
   gameState.pulseCooldownTimer = 0;
   gameState.hazardCooldownTimer = 0;
   gameState.playerHazardFlash = 0;
+  gameState.stabilization = 0;
+  gameState.eruptionStage = 1;
+  gameState.lastAnnouncedStage = 1;
   gameState.remainingTime = level.timeLimit;
   gameState.rhythmPhase = 0;
   gameState.missFlashTimer = 0;
@@ -532,6 +546,33 @@ function updateHUD() {
   } else {
     emergencyHud.className = "emergency-hud hidden";
   }
+
+  // Update Eruption Control Panel (Level 4)
+  if (level.hasEruptionControl) {
+    eruptionControlPanel.classList.remove("hidden");
+    const pressureState = getPressureState(gameState.displayPressure);
+    const stabilityLabel = pressureState === "critical" ? "CRITICAL" : (pressureState === "warning" ? "UNSTABLE" : "STABLE");
+    const stageNames = ["LOW TREMOR", "THERMAL SURGE", "PEAK ERUPTION"];
+    const stageName = stageNames[gameState.eruptionStage - 1] || "LOW TREMOR";
+
+    controlStageText.textContent = `STAGE ${gameState.eruptionStage}: ${stageName} \u2022 ${stabilityLabel}`;
+    controlLed.className = `control-led ${pressureState === "safe" ? "" : pressureState}`.trim();
+
+    const roundedStab = Math.round(gameState.stabilization);
+    controlStabText.textContent = `${roundedStab}%`;
+    controlStabFill.style.width = `${roundedStab}%`;
+
+    const pills = controlNodePills.querySelectorAll(".node-pill");
+    pills.forEach((pill, idx) => {
+      const s = gameState.solenoids[idx];
+      const isDone = s && s.pins.every((p) => p.locked);
+      const isNext = idx === gameState.activeSolenoidIndex && !isDone;
+      pill.className = `node-pill${isDone ? " done" : (isNext ? " next" : "")}`;
+      pill.textContent = isDone ? `N${idx + 1} \u2713` : `N${idx + 1}`;
+    });
+  } else {
+    eruptionControlPanel.classList.add("hidden");
+  }
 }
 
 // ---------------------------------------------------------
@@ -561,15 +602,23 @@ function showFeedback(text, color) {
 }
 
 function advanceActiveSolenoidIfComplete(solenoid) {
+  if (gameState.levelCompleted) {
+    return;
+  }
   const allLocked = solenoid.pins.every((pin) => pin.locked);
   if (!allLocked) {
     return;
   }
 
-  // Move to next unlocked lock/node, or complete level when all are activated
+  // Move to next unlocked lock/node, or complete level when all objectives are met
   if (solenoid.chamberId) {
     adjustChamberPressure(solenoid.chamberId, -14, 1.4);
   }
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (level.hasEruptionControl) {
+    gameState.stabilization = clampPressure(gameState.stabilization + 10);
+  }
+
   const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
   if (nextIndex !== -1) {
     gameState.activeSolenoidIndex = nextIndex;
@@ -578,15 +627,21 @@ function advanceActiveSolenoidIfComplete(solenoid) {
     return;
   }
 
-  // All locks/nodes in the current level are activated
-  const level = LEVELS[gameState.currentLevelIndex];
-  const itemLabel = level.requireNodeSequence ? "solenoid nodes" : "pin-locks";
+  if (level.hasEruptionControl && gameState.stabilization < 100) {
+    gameState.activeSolenoidIndex = gameState.solenoids.length - 1;
+    showFeedback("Nodes Active — Pulse NODE 4 to Finish Stabilization!", "#fbbf24");
+    return;
+  }
+
+  // All locks/nodes (and stabilization if Level 4) are complete
+  const itemLabel = level.isNetworkLevel ? "solenoid nodes" : "pin-locks";
   gameState.isRunning = false;
   gameState.levelCompleted = true;
   statusBadge.textContent = `LEVEL ${level.id} COMPLETED`;
   completeTitle.textContent = `LEVEL ${level.id} COMPLETED`;
+  const stabNote = level.hasEruptionControl ? " Caldera 100% stabilized." : "";
   levelCompleteStats.textContent =
-    `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} ${itemLabel} activated. Final Score: ${gameState.score}.`;
+    `${level.name} cleared! All ${gameState.solenoids.length}/${gameState.solenoids.length} ${itemLabel} activated.${stabNote} Final Score: ${gameState.score}.`;
 
   if (level.id === 1) {
     nextLevelBtn.textContent = "Play Level 2";
@@ -688,8 +743,15 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     if (solenoid.chamberId) {
       adjustChamberPressure(solenoid.chamberId, -12, 1.0);
     }
+    if (level.hasEruptionControl) {
+      const stabGain = emergency && emergency.severity !== "critical" ? 14 : 10;
+      gameState.stabilization = clampPressure(gameState.stabilization + stabGain);
+    }
     showFeedback("Perfect Pulse", "#2dd4bf");
     activateNextPinLock(solenoid, pulseColor);
+    if (level.hasEruptionControl && solenoid.pins.every((p) => p.locked)) {
+      advanceActiveSolenoidIfComplete(solenoid);
+    }
   } else if (distanceFromTarget <= 0.18) {
     // Good Timing
     pulseColor = "#f59e0b";
@@ -698,14 +760,24 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     if (solenoid.chamberId) {
       adjustChamberPressure(solenoid.chamberId, 7, 0.5);
     }
+    if (level.hasEruptionControl) {
+      const stabGain = emergency && emergency.severity !== "critical" ? 8 : 5;
+      gameState.stabilization = clampPressure(gameState.stabilization + stabGain);
+    }
     showFeedback("Good Timing", "#fbbf24");
     activateNextPinLock(solenoid, pulseColor);
+    if (level.hasEruptionControl && solenoid.pins.every((p) => p.locked)) {
+      advanceActiveSolenoidIfComplete(solenoid);
+    }
   } else {
     // Missed Pulse
     pulseColor = "#ef4444";
     gameState.pressure = clampPressure(gameState.pressure + 20);
     if (solenoid.chamberId) {
       adjustChamberPressure(solenoid.chamberId, 18, 0.3);
+    }
+    if (level.hasEruptionControl) {
+      gameState.stabilization = clampPressure(gameState.stabilization - 6);
     }
     gameState.missFlashTimer = 0.45;
     showFeedback("Missed Pulse", "#f87171");
@@ -1786,6 +1858,34 @@ function updatePressureChambers(dt) {
   }
 }
 
+function updateEruptionControlStages(dt) {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.hasEruptionControl) {
+    return;
+  }
+
+  // Cycle through 3 eruption stages every 14 seconds
+  const stageCycle = Math.floor((gameState.elapsedAnimationTime / 14) % 3) + 1;
+  gameState.eruptionStage = stageCycle;
+
+  if (gameState.eruptionStage !== gameState.lastAnnouncedStage) {
+    gameState.lastAnnouncedStage = gameState.eruptionStage;
+    if (gameState.eruptionStage === 2) {
+      showFeedback("STAGE 2 WARNING — THERMAL SURGE!", "#fbbf24");
+    } else if (gameState.eruptionStage === 3) {
+      showFeedback("STAGE 3 WARNING — PEAK ERUPTION!", "#f87171");
+    } else {
+      showFeedback("STAGE 1 — TREMOR EASING", "#2dd4bf");
+    }
+  }
+
+  // Higher stages add gentle thermal pressure unless stabilization is high
+  if (gameState.stabilization < 85 && gameState.eruptionStage > 1) {
+    const stageDrift = gameState.eruptionStage === 3 ? 1.4 : 0.7;
+    gameState.pressure = clampPressure(gameState.pressure + stageDrift * dt);
+  }
+}
+
 function updateEruptionZones() {
   for (const zone of gameState.eruptionZones) {
     const eruptStart = zone.safeDuration + zone.warningDuration;
@@ -2035,6 +2135,7 @@ function update(dt) {
   // Active gameplay ticks
   if (gameState.isRunning) {
     updatePlayerMovement(dt);
+    updateEruptionControlStages(dt);
     updatePressureChambers(dt);
     handleEruptionZoneContact();
     handleUnsafeSteamContact();
