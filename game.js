@@ -318,6 +318,9 @@ const gameState = {
   bossHitFlash: 0,
   bossTransitionTimer: 0,
   bossTransitionText: "",
+  coreSurgeTimer: 14.0,
+  coreSurgeFlash: 0,
+  victorySequenceTimer: 0,
   arenaEmbers: [],
   remainingTime: LEVELS[0].timeLimit,
   lastTimestamp: 0,
@@ -417,6 +420,9 @@ function loadLevel(levelIndex) {
   gameState.bossHitFlash = 0;
   gameState.bossTransitionTimer = 0;
   gameState.bossTransitionText = "";
+  gameState.coreSurgeTimer = 14.0;
+  gameState.coreSurgeFlash = 0;
+  gameState.victorySequenceTimer = 0;
   gameState.remainingTime = level.timeLimit;
   gameState.rhythmPhase = 0;
   gameState.rhythmSpeed = 1.85;
@@ -810,9 +816,25 @@ function advanceActiveSolenoidIfComplete(solenoid) {
       return;
     }
 
-    // Stage 3 completed -> Final Victory!
+    // Stage 3 completed -> Trigger Dramatic Final Victory Sequence!
     gameState.bossHealth = 0;
     gameState.stabilization = 100;
+    gameState.isRunning = false;
+    gameState.levelCompleted = true;
+    gameState.victorySequenceTimer = 1.8;
+    statusBadge.textContent = "VICTORY — GUARDIAN DEFEATED";
+    showFeedback("GUARDIAN DEFEATED — CORE STABILIZED!", "#2dd4bf");
+    spawnPinActivationEffect(level.coreCenter.x, level.coreCenter.y - 20, "#2dd4bf");
+    spawnPinActivationEffect(level.coreCenter.x, level.coreCenter.y - 20, "#fde047");
+    gameState.pulseRings.push({
+      x: level.coreCenter.x,
+      y: level.coreCenter.y - 20,
+      radius: 20,
+      maxRadius: 240,
+      alpha: 1.0,
+      color: "#2dd4bf"
+    });
+    return;
   } else {
     const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
     if (nextIndex !== -1) {
@@ -1660,9 +1682,22 @@ function drawBossArena(timeSec) {
 
   const { x: cx, y: cy } = level.coreCenter;
 
-  // Boss arena containment ring on the floor
+  // Dramatic showdown overhead thermal spotlight
   const stageColor = gameState.bossStage === 3 ? "239, 68, 68" : (gameState.bossStage === 2 ? "249, 115, 22" : "45, 212, 191");
-  ctx.strokeStyle = `rgba(${stageColor}, 0.28)`;
+  const spotGrad = ctx.createRadialGradient(cx, cy - 30, 18, cx, cy - 30, 270);
+  spotGrad.addColorStop(0, `rgba(${stageColor}, ${gameState.victorySequenceTimer > 0 ? 0.35 : 0.18})`);
+  spotGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = spotGrad;
+  ctx.fillRect(0, 120, canvas.width, 400);
+
+  // Core Surge shockwave flash
+  if (gameState.coreSurgeFlash > 0) {
+    ctx.fillStyle = `rgba(249, 115, 22, ${gameState.coreSurgeFlash * 0.28})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // Boss arena containment ring on the floor
+  ctx.strokeStyle = `rgba(${stageColor}, 0.32)`;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.ellipse(cx, cy + 12, 210, 86, 0, 0, Math.PI * 2);
@@ -1684,6 +1719,28 @@ function drawBossArena(timeSec) {
     ctx.beginPath();
     ctx.arc(ember.x, ember.y, ember.radius, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Final Eruption Surge Countdown Banner (Level 5 Showdown)
+  if (gameState.isRunning && !gameState.levelCompleted) {
+    const isImminent = gameState.coreSurgeTimer <= 3.0;
+    ctx.fillStyle = isImminent ? "rgba(127, 29, 29, 0.88)" : "rgba(11, 17, 20, 0.82)";
+    ctx.strokeStyle = isImminent ? "#ef4444" : "#2a404b";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(canvas.width / 2 - 125, 14, 250, 24);
+    ctx.strokeRect(canvas.width / 2 - 125, 14, 250, 24);
+
+    ctx.fillStyle = isImminent ? "#fecaca" : "#fbbf24";
+    ctx.font = "800 10.5px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      isImminent
+        ? `! CORE SURGE IN ${gameState.coreSurgeTimer.toFixed(1)}s — SAFE ZONE !`
+        : `FINAL CORE SURGE IN ${gameState.coreSurgeTimer.toFixed(1)}s`,
+      canvas.width / 2,
+      30
+    );
+    ctx.textAlign = "left";
   }
 }
 
@@ -1795,6 +1852,19 @@ function drawCoreGuardian(timeSec) {
 
   // Guardian aura (unique per stage)
   if (!isDefeated) {
+    // Energy tendril linking Guardian to the current target node
+    const targetNode = gameState.solenoids[gameState.activeSolenoidIndex];
+    if (targetNode && gameState.isRunning) {
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.22 + 0.18 * Math.sin(timeSec * 6)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(targetNode.x, targetNode.y - 10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     const auraAlpha = 0.24 + 0.16 * Math.sin(timeSec * (3 + gameState.bossStage * 2));
     ctx.strokeStyle = gameState.bossHitFlash > 0 ? "#5eead4" : stageColor;
     ctx.globalAlpha = auraAlpha;
@@ -2276,6 +2346,27 @@ function updatePressureChambers(dt) {
   }
 }
 
+function updateCoreSurgeChallenge(dt) {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.hasBoss) {
+    return;
+  }
+
+  gameState.coreSurgeTimer -= dt;
+  if (gameState.coreSurgeTimer <= 0) {
+    gameState.coreSurgeTimer = Math.max(10.0, 15.0 - gameState.bossStage * 1.5);
+    gameState.coreSurgeFlash = 1.0;
+
+    if (isPlayerInSafeZone()) {
+      showFeedback("Core Surge Blocked by Safe Zone!", "#2dd4bf");
+    } else {
+      gameState.pressure = clampPressure(gameState.pressure + 15);
+      gameState.playerHazardFlash = 0.7;
+      showFeedback("Hit by Core Surge! Seek Safe Zone!", "#f87171");
+    }
+  }
+}
+
 function updateEruptionControlStages(dt) {
   const level = LEVELS[gameState.currentLevelIndex];
   if (!level.hasEruptionControl) {
@@ -2555,6 +2646,31 @@ function update(dt) {
   if (gameState.bossTransitionTimer > 0) {
     gameState.bossTransitionTimer = Math.max(0, gameState.bossTransitionTimer - dt);
   }
+  if (gameState.coreSurgeFlash > 0) {
+    gameState.coreSurgeFlash = Math.max(0, gameState.coreSurgeFlash - dt * 1.8);
+  }
+
+  // Dramatic Final Victory Sequence countdown -> reveal Victory screen
+  if (gameState.victorySequenceTimer > 0) {
+    gameState.victorySequenceTimer = Math.max(0, gameState.victorySequenceTimer - dt);
+    if (Math.random() < 0.35) {
+      const c = LEVELS[4].coreCenter;
+      spawnPinActivationEffect(
+        c.x + (Math.random() * 140 - 70),
+        c.y - 20 + (Math.random() * 80 - 40),
+        Math.random() < 0.5 ? "#2dd4bf" : "#fde047"
+      );
+    }
+    if (gameState.victorySequenceTimer === 0) {
+      completeTitle.textContent = "VICTORY! GUARDIAN DEFEATED";
+      levelCompleteStats.textContent =
+        `3 / 3 Boss Stages Cleared, 4 / 4 Nodes Activated & Core 100% Stabilized! Final Score: ${gameState.score}.`;
+      nextLevelBtn.textContent = "Play Again (Lvl 1)";
+      restartLevelBtn.textContent = "Restart Level 5";
+      levelSelectBtn.classList.remove("hidden");
+      levelCompleteOverlay.classList.remove("hidden");
+    }
+  }
 
   // Animate boss arena embers
   for (const ember of gameState.arenaEmbers) {
@@ -2570,6 +2686,7 @@ function update(dt) {
   if (gameState.isRunning) {
     updatePlayerMovement(dt);
     updateEruptionControlStages(dt);
+    updateCoreSurgeChallenge(dt);
     updatePressureChambers(dt);
     handleEruptionZoneContact();
     handleUnsafeSteamContact();
