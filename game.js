@@ -82,11 +82,16 @@ const LEVELS = [
     initialPressure: 36,
     redline: 80,
     requireNodeSequence: true,
+    isNetworkLevel: true,
     solenoids: [
       { id: "N1", x: 180, y: 325, label: "NODE 1", chamberId: "A", order: 1, pinCount: 2, sequence: [0.50, 0.34] },
       { id: "N2", x: 415, y: 295, label: "NODE 2", chamberId: "B", order: 2, pinCount: 2, sequence: [0.36, 0.66] },
       { id: "N3", x: 555, y: 380, label: "NODE 3", chamberId: "B", order: 3, pinCount: 3, sequence: [0.50, 0.30, 0.70] },
       { id: "N4", x: 780, y: 325, label: "NODE 4", chamberId: "C", order: 4, pinCount: 3, sequence: [0.68, 0.35, 0.50] }
+    ],
+    networkAuxLinks: [
+      { from: 0, to: 2 },
+      { from: 1, to: 3 }
     ],
     pressureChambers: [
       { id: "A", label: "CHAMBER A", x: 60, y: 245, w: 250, h: 195, basePressure: 36, surgeSpeed: 0.75, phase: 0.0 },
@@ -404,8 +409,13 @@ function updateHUD() {
 
   hudScore.textContent = String(gameState.score);
   hudTime.textContent = formatTime(gameState.remainingTime);
-  const progressNoun = LEVELS[gameState.currentLevelIndex].requireNodeSequence ? "NODES" : "LOCKS";
-  lockProgressBadge.textContent = `${progressNoun} ACTIVATED: ${activatedCount} / ${totalLocks}`;
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (level.isNetworkLevel) {
+    lockProgressBadge.textContent = `NETWORK: ${activatedCount} / ${totalLocks} NODES`;
+  } else {
+    const progressNoun = level.requireNodeSequence ? "NODES" : "LOCKS";
+    lockProgressBadge.textContent = `${progressNoun} ACTIVATED: ${activatedCount} / ${totalLocks}`;
+  }
 }
 
 // ---------------------------------------------------------
@@ -447,7 +457,8 @@ function advanceActiveSolenoidIfComplete(solenoid) {
   const nextIndex = gameState.solenoids.findIndex((s) => s.pins.some((p) => !p.locked));
   if (nextIndex !== -1) {
     gameState.activeSolenoidIndex = nextIndex;
-    showFeedback(`${solenoid.label} Activated!`, "#2dd4bf");
+    const chamberNote = solenoid.chamberId ? ` — Chamber ${solenoid.chamberId} Stabilized` : "";
+    showFeedback(`${solenoid.label} Activated!${chamberNote}`, "#2dd4bf");
     return;
   }
 
@@ -507,11 +518,14 @@ function triggerSolenoidPulse(targetIndex = gameState.activeSolenoidIndex) {
     return;
   }
 
-  // Enforce strict node activation order when required (Level 2)
+  // Enforce strict node activation order when required (Level 2 & Level 3)
   if (level.requireNodeSequence && targetIndex !== gameState.activeSolenoidIndex) {
     const requiredNode = gameState.solenoids[gameState.activeSolenoidIndex];
     solenoid.wrongFlash = 1.0;
     gameState.pressure = clampPressure(gameState.pressure + 10);
+    if (solenoid.chamberId) {
+      adjustChamberPressure(solenoid.chamberId, 10, 0.4);
+    }
     gameState.pulseCooldownTimer = 0.45;
     showFeedback(`Wrong Order — Activate ${requiredNode.label}`, "#f87171");
     gameState.pulseRings.push({
@@ -905,10 +919,11 @@ function drawSolenoidMachine(solenoid, index, timeSec) {
   drawPinLocks(solenoid);
 
   // Label & activation status
+  const statusTag = isLocked ? "ACTIVATED" : (isActive ? "NEXT" : "QUEUED");
   ctx.fillStyle = isLocked ? "#2dd4bf" : (isActive ? "#5eead4" : "#cbd5e1");
   ctx.font = "700 11px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(isLocked ? `${label} • ACTIVATED` : label, x, y + 44);
+  ctx.fillText(`${label} • ${statusTag}`, x, y + 44);
   ctx.textAlign = "left";
 }
 
@@ -1093,6 +1108,27 @@ function drawNodeConnections(timeSec) {
     return;
   }
 
+  const level = LEVELS[gameState.currentLevelIndex];
+
+  // Draw secondary auxiliary network conduits if defined (Level 3)
+  if (level.networkAuxLinks) {
+    for (const link of level.networkAuxLinks) {
+      const a = gameState.solenoids[link.from];
+      const b = gameState.solenoids[link.to];
+      if (!a || !b) continue;
+
+      const bothDone = a.pins.every((p) => p.locked) && b.pins.every((p) => p.locked);
+      ctx.strokeStyle = bothDone ? "rgba(45, 212, 191, 0.35)" : "rgba(71, 85, 105, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y + 8);
+      ctx.lineTo(b.x, b.y + 8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
   for (let i = 0; i < gameState.solenoids.length - 1; i++) {
     const from = gameState.solenoids[i];
     const to = gameState.solenoids[i + 1];
@@ -1126,6 +1162,17 @@ function drawNodeConnections(timeSec) {
     ctx.lineTo(to.x, to.y + 8);
     ctx.stroke();
 
+    // Animated energy packet flowing along active or completed connections
+    if (fromDone || isNextLink) {
+      const flow = (timeSec * 0.75 + i * 0.25) % 1;
+      const px = from.x + (to.x - from.x) * flow;
+      const py = from.y + 8 + (to.y - from.y) * flow;
+      ctx.fillStyle = fromDone ? "#99f6e4" : "#fde047";
+      ctx.beginPath();
+      ctx.arc(px, py, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Directional midpoint chevron showing sequence flow
     const midX = (from.x + to.x) / 2;
     const midY = (from.y + to.y) / 2 + 8;
@@ -1142,6 +1189,54 @@ function drawNodeConnections(timeSec) {
     ctx.fill();
     ctx.restore();
   }
+}
+
+function drawNetworkProgressBar() {
+  const level = LEVELS[gameState.currentLevelIndex];
+  if (!level.isNetworkLevel) {
+    return;
+  }
+
+  const startX = 22;
+  const startY = 44;
+  const nodeSpacing = 44;
+
+  ctx.fillStyle = "rgba(11, 17, 20, 0.82)";
+  ctx.strokeStyle = "#2a404b";
+  ctx.lineWidth = 1.2;
+  ctx.fillRect(startX - 6, startY - 4, gameState.solenoids.length * nodeSpacing + 8, 28);
+  ctx.strokeRect(startX - 6, startY - 4, gameState.solenoids.length * nodeSpacing + 8, 28);
+
+  for (let i = 0; i < gameState.solenoids.length; i++) {
+    const s = gameState.solenoids[i];
+    const isDone = s.pins.every((p) => p.locked);
+    const isNext = i === gameState.activeSolenoidIndex && !isDone;
+    const nx = startX + 14 + i * nodeSpacing;
+    const ny = startY + 10;
+
+    if (i < gameState.solenoids.length - 1) {
+      ctx.strokeStyle = isDone ? "#2dd4bf" : "#475569";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(nx + 10, ny);
+      ctx.lineTo(nx + nodeSpacing - 10, ny);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = isDone ? "#2dd4bf" : (isNext ? "#f59e0b" : "#1e293b");
+    ctx.strokeStyle = isDone ? "#99f6e4" : (isNext ? "#fde047" : "#64748b");
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(nx, ny, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isDone || isNext ? "#0b1114" : "#cbd5e1";
+    ctx.font = "800 10px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(String(i + 1), nx, ny + 3.5);
+  }
+  ctx.textAlign = "left";
 }
 
 function drawPressureChambers(timeSec) {
@@ -1244,6 +1339,18 @@ function drawChamberNodeLinks(timeSec) {
     ctx.lineTo(endX, endY);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Animated energy pulse traveling from chamber to active/completed node
+    const isNodeDone = solenoid.pins.every((p) => p.locked);
+    if (isNodeDone || solenoid === gameState.solenoids[gameState.activeSolenoidIndex]) {
+      const flowT = (timeSec * 0.9) % 1;
+      const fx = startX + (endX - startX) * flowT;
+      const fy = startY + (endY - startY) * flowT;
+      ctx.fillStyle = isNodeDone ? "#5eead4" : "#fbbf24";
+      ctx.beginPath();
+      ctx.arc(fx, fy, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
@@ -1397,6 +1504,7 @@ function renderScene() {
   drawPulseAndPinEffects();
   drawPlayerCharacter(gameState.player, t);
   drawAtmosphericOverlay();
+  drawNetworkProgressBar();
   drawRhythmicTimingBar();
   drawFeedbackMessage();
 }
